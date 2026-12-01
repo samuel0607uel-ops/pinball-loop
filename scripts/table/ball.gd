@@ -1,5 +1,7 @@
 extends RigidBody2D
 ## Pinball. Body settings (CCD, material, layers, no sleep) live in table.tscn.
+## CCD is Cast Ray on purpose: in Godot 2D physics, Cast Shape let the ball through the thin
+## segment walls from ~1800 px/s and flung it after teleports (tests/test_table.gd covers both).
 ## This script: speed cap, out-of-bounds safety net, reset to the plunger lane, placeholder art.
 
 ## Hard cap in px/s. Keeps per-tick travel well under CCD's comfort zone after a monster hit.

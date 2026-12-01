@@ -5,6 +5,8 @@ extends SceneTree
 
 const DRAIN_Y: float = 330.0  # just under the resting flipper tips: past this the ball is draining
 const LANE_X: float = 292.0  # inner wall of the plunger lane
+const GATE_Y: float = 140.0  # top of that wall, where the one-way lane gate starts
+const BALL_R: float = 6.0
 
 var _fails: PackedStringArray = []
 var _ball: RigidBody2D
@@ -30,7 +32,7 @@ func _initialize() -> void:
 	# .tscn on save, so this check is what keeps them pinned.
 	var b := table.get_node("Ball") as RigidBody2D
 	_check(b.mass == 1.0 and b.gravity_scale == 1.0 and not b.lock_rotation and not b.contact_monitor
-			and b.max_contacts_reported == 0 and not b.can_sleep and b.continuous_cd == RigidBody2D.CCD_MODE_CAST_SHAPE
+			and b.max_contacts_reported == 0 and not b.can_sleep and b.continuous_cd == RigidBody2D.CCD_MODE_CAST_RAY
 			and b.angular_damp_mode == RigidBody2D.DAMP_MODE_REPLACE and b.angular_damp == 1.0,
 			"ball body flags differ from the intended prototype values")
 	_ball = table.get_node("Ball") as RigidBody2D
@@ -54,9 +56,18 @@ func _initialize() -> void:
 	await _ticks(240)
 	_check(_ball.position.distance_to(spawn) < 12.0, "ball didn't settle in lane: %s" % _ball.position)
 
-	# A full-pull plunge loops the ball over the top arc.
+	# Weak plunge (a one-tick tap): can't reach the gate, stays in the lane, falls back to rest.
+	path = await _plunge(1, 480)
+	_check(_box(path).position.y > GATE_Y, "weak plunge rose past the lane top to y=%.0f" % _box(path).position.y)
+	_check(_stayed_in_lane(path), "weak plunge left the lane (min x=%.0f)" % _box(path).position.x)
+	_check(_ball.position.distance_to(spawn) < 12.0, "weak plunge didn't fall back to rest: %s" % _ball.position)
+
+	# Full plunge: stays inside the zero-thickness lane wall on the way up, passes the one-way gate,
+	# clears the top arc and comes down in the playfield.
 	path = await _plunge(240, 480)
+	_check(_stayed_in_lane(path), "full plunge crossed the lane wall on the way up")
 	_check(_box(path).position.y < 40.0, "full plunge only reached y=%.0f" % _box(path).position.y)
+	_check(_box(path).position.x < LANE_X - 20.0, "full plunge never reached the playfield")
 
 	# Hands off: it drains through the resting-flipper gap and respawns in the lane.
 	_check(await _respawns(spawn, 240 * 20), "ball never drained back to the lane, stuck at %s" % _ball.position)
@@ -65,6 +76,27 @@ func _initialize() -> void:
 	for x: float in [30.0, 80.0, 220.0, 270.0]:
 		_place(Vector2(x, 230.0))
 		_check(await _respawns(spawn, 240 * 5), "ball dropped on a guide at x=%.0f got stuck at %s" % [x, _ball.position])
+
+	# One-way gate: a ball coming round the dome clockwise, or dropped onto the gate, must not
+	# fall back into the lane; it rolls off into the playfield.
+	for start: Array in [[Vector2(200, 20), Vector2(700, 0)], [Vector2(298, 118), Vector2.ZERO]]:
+		_place(start[0], start[1])
+		path = await _trace(240)
+		_check(not path.any(func(q: Vector2) -> bool: return q.x > LANE_X + BALL_R - 2.0 and q.y > GATE_Y + BALL_R),
+				"ball from %s fell into the lane through the gate" % start[0])
+		_check(_ball.position.x < LANE_X, "ball from %s ended at %s, not in the playfield" % [start[0], _ball.position])
+
+	# Zero-thickness walls at the 2000 px/s speed cap: the ball must bounce, never pass through.
+	for hit: Array in [
+			[Vector2(270, 200), Vector2(2000, 0), "lane wall from the playfield", func(q: Vector2) -> bool: return q.x < LANE_X],
+			[Vector2(302, 250), Vector2(-2000, 0), "lane wall from the lane", func(q: Vector2) -> bool: return q.x > LANE_X],
+			[Vector2(302, 200), Vector2(2000, 0), "right outer wall", func(q: Vector2) -> bool: return q.x < 312.0],
+			[Vector2(40, 200), Vector2(-2000, 0), "left wall", func(q: Vector2) -> bool: return q.x > 8.0],
+			[Vector2(160, 60), Vector2(0, -2000), "dome top", func(q: Vector2) -> bool: return q.y > 8.0],
+			[Vector2(60, 200), Vector2(0, 2000), "left guide", func(q: Vector2) -> bool: return q.y < 240.0 + (q.x - 8.0) * 54.0 / 95.0]]:
+		_place(hit[0], hit[1])
+		path = await _trace(60)
+		_check(path.all(hit[3]), "ball at the speed cap went through the %s" % hit[2])
 
 	# Each flipper: ball resting 25 px out along it, flip, it should fly up the table.
 	for side: Array in [[&"flip_left", left, 1.0], [&"flip_right", right, -1.0]]:
@@ -120,12 +152,24 @@ func _box(path: Array[Vector2]) -> Rect2:
 	return box
 
 
-## True once the ball is back at its spawn in the lane (drained + reset) within n ticks.
+## True if the ball stayed fully inside the plunger lane until it rose past the gate.
+func _stayed_in_lane(path: Array[Vector2]) -> bool:
+	for q: Vector2 in path:
+		if q.y < GATE_Y:
+			return true
+		if q.x < LANE_X + BALL_R - 2.0:
+			return false
+	return true
+
+
+## True once the ball is back at its spawn in the lane (drained + reset) within n ticks,
+## and still resting there a quarter second later (not knocked out of the lane by the teleport).
 func _respawns(spawn: Vector2, n: int) -> bool:
 	for _i: int in n:
 		await physics_frame
 		if _ball.position.distance_to(spawn) < 12.0:
-			return true
+			await _ticks(60)
+			return _ball.position.distance_to(spawn) < 12.0
 	return false
 
 
