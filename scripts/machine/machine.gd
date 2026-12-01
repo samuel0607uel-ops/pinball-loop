@@ -13,7 +13,12 @@ const BALL_COLOR := Color(1.0, 0.85, 0.4)
 const TEXT_COLOR := Color(0.9, 0.9, 0.7)
 
 var sim: BallSim = GDBallSim.new()
-var coins: int = 0
+## Session total that landings pay into. Main swaps in its shared one; standalone (tests) uses this.
+var session: Session = Session.new()
+## Read-through to the session total, so there is only one.
+var coins: int:
+	get:
+		return session.coins
 ## Balls landed per hole since start (debug readout / tests).
 var hole_hits := PackedInt32Array()
 ## Balls recycled without landing (non-finite). Costs nothing: the session just carries on.
@@ -32,8 +37,6 @@ var _rng := RandomNumberGenerator.new()
 var _charge: float = 0.0
 var _dt: float
 
-@onready var _coins_label: Label = $Coins
-
 
 func _ready() -> void:
 	cfg = _load(CONFIG)
@@ -47,7 +50,6 @@ func _ready() -> void:
 	_dt = 1.0 / Engine.physics_ticks_per_second
 	_build_circles()
 	sim.setup(cfg, circle_pos, circle_rad)
-	_update_label()
 
 
 func _physics_process(_delta: float) -> void:
@@ -76,16 +78,12 @@ func drop(charge: float) -> bool:
 ## One fixed sim step plus payouts. Public so tests can run the machine faster than real time.
 func tick() -> void:
 	sim.step(_dt)
-	var landed: PackedInt32Array = sim.take_landed()
-	if landed.is_empty():
-		return
-	for hole: int in landed:
+	for hole: int in sim.take_landed():
 		if hole < 0:
 			recycled += 1
 		else:
 			hole_hits[hole] += 1
-			coins += _rewards[hole]
-	_update_label()
+			session.coins += _rewards[hole]
 
 
 func _draw() -> void:
@@ -150,10 +148,6 @@ func _build_circles() -> void:
 func _add_circle(pos: Vector2, radius: float) -> void:
 	circle_pos.append(pos)
 	circle_rad.append(radius)
-
-
-func _update_label() -> void:
-	_coins_label.text = "Coins %d" % coins
 
 
 func _load(path: String) -> Dictionary:

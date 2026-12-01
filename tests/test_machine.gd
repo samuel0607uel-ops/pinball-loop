@@ -85,6 +85,26 @@ func _initialize() -> void:
 	_check(m.coins == _paid(m.hole_hits), "50-ball burst paid %d coins, table says %d" % [m.coins, _paid(m.hole_hits)])
 	m.free()
 
+	# Session counter: in main.tscn the machine pays the shared Session and the one "Coins N"
+	# lives in the right column; the machine no longer draws a total of its own.
+	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	await process_frame
+	m = main.get_node("Machine/SubViewport/DropMachine")
+	m.set_physics_process(false)
+	for i: int in 20:
+		m.drop(float(i % 2))
+		await_ticks(m, 6)
+	await_ticks(m, HZ * 30, true)
+	var label: Label = main.get_node("Coins")
+	var want: String = "Coins %d" % _paid(m.hole_hits)
+	print("  session counter after %d landings: \"%s\"" % [_sum(m.hole_hits), label.text])
+	_check(_sum(m.hole_hits) == 20 and m.coins == _paid(m.hole_hits) and label.text == want,
+			"session counter: %d landed, machine says %d, label says \"%s\", table says \"%s\"" % [_sum(m.hole_hits), m.coins, label.text, want])
+	_check(label.get_global_rect().position.x >= 320.0, "coin counter isn't in the right column: %s" % label.get_global_rect())
+	_check(m.find_children("*", "Label").is_empty(), "machine still shows its own coin label")
+	main.free()
+
 	# Histogram: 1000 seeded drops (mixed pulls) reach every hole.
 	m = await _machine()
 	for i: int in 1000:
