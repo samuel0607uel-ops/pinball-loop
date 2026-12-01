@@ -11,8 +11,28 @@ var _ball: RigidBody2D
 
 
 func _initialize() -> void:
-	var table: Node = (load("res://scenes/table.tscn") as PackedScene).instantiate()
+	var scene := load("res://scenes/table.tscn") as PackedScene
+	var table: Node = scene.instantiate()
 	root.add_child(table)
+
+	# Flippers are frozen kinematic in the scene file itself, not only via flipper.gd, so an
+	# unscripted flipper can't fall. (Read from the file: at runtime the script masks it.)
+	var state: SceneState = scene.get_state()
+	for i: int in state.get_node_count():
+		if String(state.get_node_name(i)).ends_with("Flipper"):
+			var props: Dictionary = {}
+			for j: int in state.get_node_property_count(i):
+				props[state.get_node_property_name(i, j)] = state.get_node_property_value(i, j)
+			_check(props.get(&"freeze") == true and props.get(&"freeze_mode") == RigidBody2D.FREEZE_MODE_KINEMATIC,
+					"%s isn't frozen kinematic in table.tscn" % state.get_node_name(i))
+
+	# Ball body flags are the intended prototype values. The editor drops default values from
+	# .tscn on save, so this check is what keeps them pinned.
+	var b := table.get_node("Ball") as RigidBody2D
+	_check(b.mass == 1.0 and b.gravity_scale == 1.0 and not b.lock_rotation and not b.contact_monitor
+			and b.max_contacts_reported == 0 and not b.can_sleep and b.continuous_cd == RigidBody2D.CCD_MODE_CAST_SHAPE
+			and b.angular_damp_mode == RigidBody2D.DAMP_MODE_REPLACE and b.angular_damp == 1.0,
+			"ball body flags differ from the intended prototype values")
 	_ball = table.get_node("Ball") as RigidBody2D
 	var left := table.get_node("LeftFlipper") as Node2D
 	var right := table.get_node("RightFlipper") as Node2D

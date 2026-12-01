@@ -41,6 +41,8 @@ one_way_collision = true
 position = Vector2(105, 300)
 rotation = 0.663225
 collision_mask = 0
+freeze = true
+freeze_mode = 1
 physics_material_override = ExtResource("4_flipmat")
 script = ExtResource("3_flipper")
 
@@ -51,6 +53,8 @@ polygon = PackedVector2Array(0, -6, 42, -3, 44.1, -2.1, 45, 0, 44.1, 2.1, 42, 3,
 position = Vector2(195, 300)
 rotation = -0.663225
 collision_mask = 0
+freeze = true
+freeze_mode = 1
 physics_material_override = ExtResource("4_flipmat")
 script = ExtResource("3_flipper")
 action = &"flip_right"
@@ -84,9 +88,16 @@ shape = SubResource("Shape_lane")
 position = Vector2(302, 330)
 collision_layer = 2
 collision_mask = 3
+mass = 1.0
 physics_material_override = ExtResource("7_ballmat")
+gravity_scale = 1.0
 continuous_cd = 2
+contact_monitor = false
+max_contacts_reported = 0
 can_sleep = false
+lock_rotation = false
+angular_damp_mode = 1
+angular_damp = 1.0
 script = ExtResource("6_ball")
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Ball"]
