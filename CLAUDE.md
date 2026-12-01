@@ -51,6 +51,7 @@ docs/          # design docs (existing)
 - Run the project/tests headless where possible to verify changes:
   - `godot --headless --path . --quit` (import/parse check)
   - `godot --headless --path . -s tests/test_machine.gd` (drop machine + BallSim tests and stress numbers)
+  - `godot --headless --path . -s tests/test_tower.gd` (tower loop window smoke test)
 - When adding a system, add at least a smoke test (e.g. BallSim: N balls dropped with a fixed seed all land in holes 0–9 within T steps).
 - Performance matters: when touching BallSim, report FPS / sim-time numbers at ~200 / 500 / 1000 balls.
 
