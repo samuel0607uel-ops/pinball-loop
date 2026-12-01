@@ -12,7 +12,7 @@ High-resolution pixel art. Climb an endless tower by operating a vertical drop m
 - Bare backpack grid: place and move shaped items, no synergies yet.
 - Coin counter plus one or two machine upgrades to spend on.
 
-Controls: **Space** pulls the lever (drops a ball).
+Controls (pinball table in the left panel): **Z / Left Shift** left flipper, **X / Right Shift** right flipper, hold **Space / Down** to pull the plunger, release to launch.
 
 ## Open and run
 1. Install **Godot 4.7.2 stable** (standard build, not .NET).
@@ -22,6 +22,7 @@ Controls: **Space** pulls the lever (drops a ball).
 Headless checks from the terminal:
 ```bash
 godot --headless --path . --quit
+godot --headless --path . --fixed-fps 240 -s tests/test_table.gd
 ```
 
 ## Docs

@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/table/walls.gd" id="1_walls"]
+[ext_resource type="PhysicsMaterial" path="res://data/physics/wall.tres" id="2_wallmat"]
+[ext_resource type="Script" path="res://scripts/table/flipper.gd" id="3_flipper"]
+[ext_resource type="PhysicsMaterial" path="res://data/physics/flipper.tres" id="4_flipmat"]
+[ext_resource type="Script" path="res://scripts/table/plunger.gd" id="5_plunger"]
+[ext_resource type="Script" path="res://scripts/table/ball.gd" id="6_ball"]
+[ext_resource type="PhysicsMaterial" path="res://data/physics/ball.tres" id="7_ballmat"]
+
+[sub_resource type="ConcavePolygonShape2D" id="Shape_walls"]
+segments = PackedVector2Array(98, 294, 8, 240, 8, 240, 8, 160, 8, 160, 10, 134, 10, 134, 17, 108, 17, 108, 28, 84, 28, 84, 44, 62, 44, 62, 62, 44, 62, 44, 84, 28, 84, 28, 108, 17, 108, 17, 134, 10, 134, 10, 160, 8, 160, 8, 186, 10, 186, 10, 212, 17, 212, 17, 236, 28, 236, 28, 258, 44, 258, 44, 276, 62, 276, 62, 292, 84, 292, 84, 303, 108, 303, 108, 310, 134, 310, 134, 312, 160, 312, 160, 312, 340, 312, 340, 292, 340, 292, 340, 292, 140, 292, 240, 202, 294)
+
+[sub_resource type="ConcavePolygonShape2D" id="Shape_gate"]
+segments = PackedVector2Array(292, 140, 310, 132)
+
+[sub_resource type="RectangleShape2D" id="Shape_drain"]
+size = Vector2(284, 30)
+
+[sub_resource type="RectangleShape2D" id="Shape_lane"]
+size = Vector2(18, 30)
+
+[sub_resource type="CircleShape2D" id="Shape_ball"]
+radius = 6.0
+
+[node name="Table" type="Node2D"]
+
+[node name="Walls" type="StaticBody2D" parent="."]
+collision_mask = 0
+physics_material_override = ExtResource("2_wallmat")
+script = ExtResource("1_walls")
+
+[node name="Bounds" type="CollisionShape2D" parent="Walls"]
+shape = SubResource("Shape_walls")
+
+[node name="LaneGate" type="CollisionShape2D" parent="Walls"]
+shape = SubResource("Shape_gate")
+one_way_collision = true
+
+[node name="LeftFlipper" type="RigidBody2D" parent="."]
+position = Vector2(100, 300)
+rotation = 0.523599
+collision_mask = 0
+physics_material_override = ExtResource("4_flipmat")
+script = ExtResource("3_flipper")
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="LeftFlipper"]
+polygon = PackedVector2Array(0, -6, 42, -3, 44.1, -2.1, 45, 0, 44.1, 2.1, 42, 3, 0, 6, -4.2, 4.2, -6, 0, -4.2, -4.2)
+
+[node name="RightFlipper" type="RigidBody2D" parent="."]
+position = Vector2(200, 300)
+rotation = -0.523599
+collision_mask = 0
+physics_material_override = ExtResource("4_flipmat")
+script = ExtResource("3_flipper")
+action = &"flip_right"
+rest_angle = -30.0
+up_angle = 25.0
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="RightFlipper"]
+polygon = PackedVector2Array(4.2, -4.2, 6, 0, 4.2, 4.2, 0, 6, -42, 3, -44.1, 2.1, -45, 0, -44.1, -2.1, -42, -3, 0, -6)
+
+[node name="Drain" type="Area2D" parent="."]
+position = Vector2(150, 360)
+collision_layer = 0
+collision_mask = 2
+monitorable = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Drain"]
+shape = SubResource("Shape_drain")
+
+[node name="Plunger" type="Area2D" parent="."]
+position = Vector2(302, 340)
+collision_layer = 0
+collision_mask = 2
+monitorable = false
+script = ExtResource("5_plunger")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Plunger"]
+position = Vector2(0, -15)
+shape = SubResource("Shape_lane")
+
+[node name="Ball" type="RigidBody2D" parent="."]
+position = Vector2(302, 330)
+collision_layer = 2
+collision_mask = 3
+physics_material_override = ExtResource("7_ballmat")
+continuous_cd = 2
+can_sleep = false
+script = ExtResource("6_ball")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Ball"]
+shape = SubResource("Shape_ball")
+
+[connection signal="body_entered" from="Drain" to="Ball" method="reset" unbinds=1]

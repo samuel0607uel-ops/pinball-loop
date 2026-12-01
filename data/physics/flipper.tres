@@ -1,0 +1,8 @@
+[gd_resource type="PhysicsMaterial" format=3]
+
+; Flipper rubber: rough = this friction wins over the ball's, so the ball rolls along
+; the flipper (aimable shots). Low bounce so a raised flipper can catch/cradle the ball.
+[resource]
+friction = 0.8
+rough = true
+bounce = 0.15

@@ -1,0 +1,6 @@
+[gd_resource type="PhysicsMaterial" format=3]
+
+; Walls/guides: slick (no sticky wall-rolling) with a lively-but-dead-enough 0.3 bounce.
+[resource]
+friction = 0.1
+bounce = 0.3
