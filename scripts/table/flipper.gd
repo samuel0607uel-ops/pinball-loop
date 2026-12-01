@@ -7,12 +7,14 @@ extends RigidBody2D
 ## Pivot = this node's origin. Polygon points along +X (left) or -X (right).
 
 @export var action: StringName = &"flip_left"
-## Degrees, + is clockwise on screen. Left: rest 30, up -25. Right (mirrored polygon): rest -30, up 25.
+## Degrees, + is clockwise on screen. Left: rest 38, up -20. Right (mirrored polygon): rest -38, up 20.
 ## Set the node's rotation in the scene to rest_angle so the editor matches the game.
-@export var rest_angle: float = 30.0
-@export var up_angle: float = -25.0
+## Gap rule (tests/test_table.gd enforces it): raised tips < ball diameter apart so holding both
+## blocks a center drain, resting tips > ball diameter apart so the ball can still drain.
+@export var rest_angle: float = 38.0
+@export var up_angle: float = -20.0
 ## Rad/s. Rising is the "boost": a solenoid kick, ~2.5x faster than the spring return.
-## 30 rad/s ~ a real flipper (55 deg stroke in ~32 ms).
+## 30 rad/s ~ a real flipper (58 deg stroke in ~34 ms).
 @export var up_speed: float = 30.0
 @export var down_speed: float = 12.0
 @export var color: Color = Color(0.9, 0.45, 0.3)
