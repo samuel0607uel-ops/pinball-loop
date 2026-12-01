@@ -1,0 +1,11 @@
+# Godot 4 editor cache and imported-asset cache.
+# Keep *.import and *.uid files: Godot 4 needs them tracked.
+.godot/
+/android/
+
+# Export builds
+/build/
+
+# OS / temp
+.DS_Store
+*.tmp
