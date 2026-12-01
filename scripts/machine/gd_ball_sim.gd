@@ -1,0 +1,261 @@
+class_name GDBallSim
+extends BallSim
+## GDScript BallSim. Plain-data hot loop over packed arrays:
+## - semi-implicit Euler at a fixed dt, linear damping, hard speed cap
+## - box walls are half-planes (infinitely thick: nothing thin to tunnel through)
+## - static circles (pegs, divider pieces) bucketed once into a uniform grid
+## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out)
+## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
+## radius; tests/test_machine.gd asserts that against data/machine.json.
+
+## Ball-vs-static bounces since setup. Debug/tests: does a drop actually rattle?
+var static_bounces: int = 0
+
+var _pos := PackedVector2Array()
+var _vel := PackedVector2Array()
+var _landed := PackedInt32Array()
+var _rng := RandomNumberGenerator.new()
+
+var _gravity: float
+var _damp: float
+var _max_speed: float
+var _max_balls: int
+var _r: float
+var _ball_bounce: float
+var _ball_collisions: bool
+var _peg_bounce: float
+var _peg_keep: float  # 1 - friction: tangential speed kept per bounce
+var _wall_bounce: float
+var _wall_keep: float
+var _rest_on_peg: bool
+var _unstick: float
+
+var _min_x: float  # box walls, already pulled in by the ball radius
+var _max_x: float
+var _min_y: float
+var _floor_y: float
+var _hole_left: float
+var _hole_w: float
+var _holes: int
+
+var _sc_pos: PackedVector2Array
+var _sc_rad: PackedFloat32Array
+var _cell: float  # one cell size (ball diameter) for both grids
+var _gw: int
+var _gh: int
+# Static grid, CSR: circles a ball centered in cell c can touch are
+# _cell_items[_cell_start[c] .. _cell_start[c + 1]].
+var _cell_start := PackedInt32Array()
+var _cell_items := PackedInt32Array()
+# Ball grid: per-cell linked lists in flat arrays.
+var _head := PackedInt32Array()
+var _next := PackedInt32Array()
+
+
+func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFloat32Array) -> void:
+	var s: Dictionary = cfg.sim
+	var box: Dictionary = cfg.box
+	var holes: Dictionary = cfg.holes
+	_gravity = s.gravity
+	_damp = s.linear_damp
+	_max_speed = s.max_speed
+	_max_balls = s.max_balls
+	_r = s.ball_radius
+	_ball_bounce = s.ball_bounce
+	_ball_collisions = s.ball_collisions
+	_peg_bounce = s.peg_bounce
+	_peg_keep = 1.0 - float(s.peg_friction)
+	_wall_bounce = s.wall_bounce
+	_wall_keep = 1.0 - float(s.wall_friction)
+	_rest_on_peg = s.rest_on_peg
+	_unstick = s.unstick_speed
+	_rng.seed = int(cfg.seed)
+
+	_min_x = float(box.left) + _r
+	_max_x = float(box.right) - _r
+	_min_y = float(box.top) + _r
+	_floor_y = holes.floor
+	_holes = holes.count
+	_hole_left = box.left
+	_hole_w = (float(box.right) - float(box.left)) / _holes
+
+	_sc_pos = circle_pos
+	_sc_rad = circle_rad
+	_cell = 2.0 * _r
+	_gw = int((float(box.right) + _cell) / _cell) + 1
+	_gh = int((_floor_y + _cell) / _cell) + 1
+	_head.resize(_gw * _gh)
+
+	# Bucket every circle into each cell its (radius + ball radius) box overlaps, so a ball
+	# only checks the one cell its center is in.
+	var buckets: Array[Array] = []
+	buckets.resize(_gw * _gh)
+	for c: int in buckets.size():
+		buckets[c] = []
+	for i: int in circle_pos.size():
+		var p: Vector2 = circle_pos[i]
+		var reach: float = circle_rad[i] + _r
+		for gy: int in range(_cy(p.y - reach), _cy(p.y + reach) + 1):
+			for gx: int in range(_cx(p.x - reach), _cx(p.x + reach) + 1):
+				buckets[gy * _gw + gx].append(i)
+	_cell_start.resize(buckets.size() + 1)
+	_cell_items.clear()
+	for c: int in buckets.size():
+		_cell_start[c] = _cell_items.size()
+		for i: int in buckets[c]:
+			_cell_items.append(i)
+	_cell_start[buckets.size()] = _cell_items.size()
+
+
+func spawn(pos: Vector2, vel: Vector2) -> bool:
+	if _pos.size() >= _max_balls:
+		return false
+	_pos.append(pos)
+	_vel.append(vel)
+	return true
+
+
+func count() -> int:
+	return _pos.size()
+
+
+func positions() -> PackedVector2Array:
+	return _pos
+
+
+func velocities() -> PackedVector2Array:
+	return _vel
+
+
+func take_landed() -> PackedInt32Array:
+	var out: PackedInt32Array = _landed
+	_landed = PackedInt32Array()
+	return out
+
+
+func step(dt: float) -> void:
+	var g: float = _gravity * dt
+	var keep: float = maxf(0.0, 1.0 - _damp * dt)
+	var vmax2: float = _max_speed * _max_speed
+	var r: float = _r
+	var inv: float = 1.0 / _cell  # grid lookups are inlined: script calls dominate at 1000 balls
+	var gw1: int = _gw - 1
+	var gh1: int = _gh - 1
+	var i: int = 0
+	while i < _pos.size():
+		var p: Vector2 = _pos[i]
+		var v: Vector2 = _vel[i]
+		v.y += g
+		v *= keep
+		var sp2: float = v.length_squared()
+		if sp2 > vmax2:
+			v *= _max_speed / sqrt(sp2)
+		p += v * dt
+
+		if p.x < _min_x:
+			p.x = _min_x
+			if v.x < 0.0:
+				v.x *= -_wall_bounce
+				v.y *= _wall_keep
+		elif p.x > _max_x:
+			p.x = _max_x
+			if v.x > 0.0:
+				v.x *= -_wall_bounce
+				v.y *= _wall_keep
+		if p.y < _min_y:
+			p.y = _min_y
+			if v.y < 0.0:
+				v.y *= -_wall_bounce
+				v.x *= _wall_keep
+
+		var c: int = clampi(int(p.y * inv), 0, gh1) * _gw + clampi(int(p.x * inv), 0, gw1)
+		for k: int in range(_cell_start[c], _cell_start[c + 1]):
+			var s: int = _cell_items[k]
+			var d: Vector2 = p - _sc_pos[s]
+			var rr: float = r + _sc_rad[s]
+			var d2: float = d.length_squared()
+			if d2 >= rr * rr or d2 == 0.0:
+				continue
+			var dist: float = sqrt(d2)
+			var n: Vector2 = d / dist
+			p += n * (rr - dist)
+			var vn: float = v.dot(n)
+			if vn < 0.0:
+				static_bounces += 1
+				v = (v - n * vn) * _peg_keep - n * (vn * _peg_bounce)
+			# TODO(design): may a ball rest on a peg? With rest_on_peg off, a ball parked on
+			# top of a circle is rolled off sideways so the field never jams.
+			if not _rest_on_peg and n.y < -0.7 and absf(v.x) < _unstick:
+				var side: float = signf(n.x) if n.x != 0.0 else (1.0 if _rng.randi() % 2 == 0 else -1.0)
+				v.x = side * _unstick
+
+		var hole: int = -2
+		if p.y >= _floor_y:
+			hole = clampi(int((p.x - _hole_left) / _hole_w), 0, _holes - 1)
+		elif not p.is_finite() or not v.is_finite():
+			hole = -1  # broken ball: recycle it, the session carries on
+		if hole != -2:
+			_landed.append(hole)
+			var last: int = _pos.size() - 1
+			_pos[i] = _pos[last]
+			_vel[i] = _vel[last]
+			_pos.resize(last)
+			_vel.resize(last)
+			continue
+		_pos[i] = p
+		_vel[i] = v
+		i += 1
+
+	if _ball_collisions:
+		_collide_balls()
+
+
+func _collide_balls() -> void:
+	var n: int = _pos.size()
+	if n < 2:
+		return
+	_head.fill(-1)
+	_next.resize(n)
+	var inv: float = 1.0 / _cell
+	var gw1: int = _gw - 1
+	var gh1: int = _gh - 1
+	for i: int in n:
+		var q: Vector2 = _pos[i]
+		var c: int = clampi(int(q.y * inv), 0, gh1) * _gw + clampi(int(q.x * inv), 0, gw1)
+		_next[i] = _head[c]
+		_head[c] = i
+	var d_min: float = 2.0 * _r
+	var d_min2: float = d_min * d_min
+	var half_e: float = (1.0 + _ball_bounce) * 0.5
+	for i: int in n:
+		var p: Vector2 = _pos[i]
+		var cx: int = clampi(int(p.x * inv), 0, gw1)
+		var cy: int = clampi(int(p.y * inv), 0, gh1)
+		for gy: int in range(maxi(cy - 1, 0), mini(cy + 2, _gh)):
+			for gx: int in range(maxi(cx - 1, 0), mini(cx + 2, _gw)):
+				var j: int = _head[gy * _gw + gx]
+				while j != -1:
+					if j > i:
+						var d: Vector2 = _pos[j] - p
+						var d2: float = d.length_squared()
+						if d2 < d_min2 and d2 > 0.0:
+							var dist: float = sqrt(d2)
+							var nrm: Vector2 = d / dist
+							var push: Vector2 = nrm * ((d_min - dist) * 0.5)
+							p -= push
+							_pos[j] += push
+							var rel: float = (_vel[j] - _vel[i]).dot(nrm)
+							if rel < 0.0:
+								var imp: Vector2 = nrm * (rel * half_e)
+								_vel[i] += imp
+								_vel[j] -= imp
+					j = _next[j]
+		_pos[i] = p
+
+
+func _cx(x: float) -> int:
+	return clampi(int(x / _cell), 0, _gw - 1)
+
+
+func _cy(y: float) -> int:
+	return clampi(int(y / _cell), 0, _gh - 1)

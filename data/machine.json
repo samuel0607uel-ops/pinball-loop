@@ -1,0 +1,36 @@
+{
+	"_notes": [
+		"Drop machine tunables. Units: px, px/s, px/s^2, s. Coordinates are the 320x360 machine panel.",
+		"TODO(design): every number below is a first-pass placeholder (peg physics constants, rest-on-peg, ball-ball collisions, ball cap, injector feel). Tune by playtest.",
+		"Pegs sit on the hole grid: even rows over the dividers, odd rows over the hole centers.",
+		"No tunneling while sim.max_speed / 240 < sim.ball_radius + the smallest circle radius (tests assert it)."
+	],
+	"seed": 1,
+	"sim": {
+		"gravity": 700.0,
+		"linear_damp": 0.2,
+		"max_speed": 500.0,
+		"max_balls": 1000,
+		"ball_radius": 4.0,
+		"ball_bounce": 0.5,
+		"ball_collisions": true,
+		"peg_bounce": 0.5,
+		"peg_friction": 0.05,
+		"wall_bounce": 0.4,
+		"wall_friction": 0.05,
+		"rest_on_peg": false,
+		"unstick_speed": 60.0
+	},
+	"box": { "left": 10.0, "right": 310.0, "top": 8.0 },
+	"pegs": { "radius": 2.5, "rows": 13, "top": 56.0, "row_gap": 20.0 },
+	"holes": { "count": 10, "top": 300.0, "floor": 348.0, "divider_radius": 1.5 },
+	"injector": {
+		"x": 160.0,
+		"y": 22.0,
+		"jitter_x": 12.0,
+		"jitter_vx": 10.0,
+		"min_speed": 30.0,
+		"max_speed": 200.0,
+		"charge_time": 0.6
+	}
+}

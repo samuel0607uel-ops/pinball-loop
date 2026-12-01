@@ -1,6 +1,0 @@
-[gd_resource type="PhysicsMaterial" format=3]
-
-; Steel ball. Bounce 0: Godot ADDS both bodies' bounce, so each surface carries its own.
-; Friction is MIN of the pair, so the ball's 0.3 caps slick walls and lets "rough" flippers grip.
-[resource]
-friction = 0.3

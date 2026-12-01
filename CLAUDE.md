@@ -15,6 +15,7 @@ Guidance for Claude Code sessions in this repo. Read this first, then the docs.
 - **Ball simulation:** custom, *not* one RigidBody2D per ball.
   - Pegs = static circles, balls = circles; integrate and resolve collisions in a plain-data loop (packed arrays / lightweight structs).
   - Lives behind one clean interface (`BallSim`) so the hot loop can later be ported to C# or GDExtension (C++/Rust) without touching the rest of the game.
+    Interface: `scripts/machine/ball_sim.gd` (`@abstract`); GDScript implementation: `scripts/machine/gd_ball_sim.gd`; the machine that drives it: `scripts/machine/machine.gd` + `scenes/machine.tscn`, tunables in `data/machine.json`.
   - Render balls in a batched pass (MultiMeshInstance2D or a single `_draw`), not thousands of nodes.
   - Respect the design's plan: hard cap on fully simulated balls, overflow merged into "swarm/cluster" objects, particle stand-ins for excess visuals.
   - Use a seeded RNG for anything random in the machine so runs/tests are reproducible.
@@ -49,7 +50,7 @@ docs/          # design docs (existing)
 - Commit `.godot/`-excluded: use a standard Godot `.gitignore` (ignore `.godot/`, `*.import` caches as appropriate, export builds).
 - Run the project/tests headless where possible to verify changes:
   - `godot --headless --path . --quit` (import/parse check)
-  - `godot --headless --path . -s <test_runner>` (tests)
+  - `godot --headless --path . -s tests/test_machine.gd` (drop machine + BallSim tests and stress numbers)
 - When adding a system, add at least a smoke test (e.g. BallSim: N balls dropped with a fixed seed all land in holes 0–9 within T steps).
 - Performance matters: when touching BallSim, report FPS / sim-time numbers at ~200 / 500 / 1000 balls.
 

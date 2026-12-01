@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://scenes/table.tscn" id="1_table"]
+[ext_resource type="PackedScene" path="res://scenes/machine.tscn" id="1_machine"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -25,7 +25,7 @@ render_target_update_mode = 4
 [node name="Camera2D" type="Camera2D" parent="Machine/SubViewport"]
 anchor_mode = 0
 
-[node name="Table" parent="Machine/SubViewport" instance=ExtResource("1_table")]
+[node name="DropMachine" parent="Machine/SubViewport" instance=ExtResource("1_machine")]
 
 [node name="Tower" type="ColorRect" parent="."]
 layout_mode = 0
