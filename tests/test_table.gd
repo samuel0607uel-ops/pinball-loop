@@ -19,6 +19,17 @@ func _initialize() -> void:
 	var spawn: Vector2 = _ball.position
 	var path: Array[Vector2]
 
+	# Key map: each game key drives exactly one game action (built-in ui_* actions aside).
+	for key: Array in [[KEY_SPACE, 0, &"launch"], [KEY_DOWN, 0, &"launch"], [KEY_Z, 0, &"flip_left"],
+			[KEY_X, 0, &"flip_right"], [KEY_SHIFT, KEY_LOCATION_LEFT, &"flip_left"], [KEY_SHIFT, KEY_LOCATION_RIGHT, &"flip_right"]]:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = key[0]
+		ev.location = key[1]
+		ev.pressed = true
+		var hits: Array = InputMap.get_actions().filter(
+				func(a: StringName) -> bool: return not String(a).begins_with("ui_") and InputMap.event_is_action(ev, a))
+		_check(hits.size() == 1 and hits[0] == key[2], "%s (location %d) maps to %s, expected %s" % [OS.get_keycode_string(key[0]), key[1], hits, key[2]])
+
 	# Ball settles in the plunger lane.
 	await _ticks(240)
 	_check(_ball.position.distance_to(spawn) < 12.0, "ball didn't settle in lane: %s" % _ball.position)
