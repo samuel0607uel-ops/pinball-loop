@@ -8,6 +8,8 @@ extends Control
 ## TODO(design): the tray is a temporary debug source of shapes until items drop from holes/bosses.
 ## Placeholder adjacency synergies: synergies() / in_synergy() derive them from `items` on every
 ## call (never stored or saved), and synergizing items get a gold edge.
+## Placeholder fusions: can_fuse / fuse turn two synergizing items into one stand-in item; in play,
+## right-drag from one item onto a touching one. Only the placed result exists (and is saved).
 ## TODO(design): real item art; capacity UI and the rest of the inventory chrome.
 
 const CONFIG := "res://data/backpack.json"
@@ -42,6 +44,7 @@ var _held_cells: Array[Vector2i] = []
 var _grab: Vector2i
 var _held_item: Item
 var _mouse: Vector2
+var _fuse_from: Item  # the item a right-drag (the placeholder fuse gesture) started on
 
 
 func _ready() -> void:
@@ -112,6 +115,23 @@ func in_synergy(it: Item) -> bool:
 	return synergies().any(func(pair: Array) -> bool: return it in pair)
 
 
+## Placeholder: two placed items can fuse when they form an adjacency synergy (cells share an edge).
+## TODO(design): real fusion recipes: which items fuse, with what, and what they become.
+func can_fuse(a: Item, b: Item) -> bool:
+	return a != b and a in items and b in items and _touching(a, b)
+
+
+## Removes `a` and `b` and places one stand-in result: `a`'s shape and cells at `a`'s spot (free
+## again once both are gone). Returns the result, or null and no change if they can't fuse.
+## TODO(design): the real result item and where it goes.
+func fuse(a: Item, b: Item) -> Item:
+	if not can_fuse(a, b):
+		return null
+	remove(a)
+	remove(b)
+	return place(a.shape, a.at, a.cells)
+
+
 func _touching(a: Item, b: Item) -> bool:
 	for c: Vector2i in a.cells:
 		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
@@ -160,6 +180,13 @@ func _gui_input(event: InputEvent) -> void:
 			_pick_up()
 		else:
 			_drop()
+	elif button != null and button.button_index == MOUSE_BUTTON_RIGHT and _held_cells.is_empty():
+		var it: Item = item_at(_cell_at(button.position))
+		if button.pressed:
+			_fuse_from = it
+		elif _fuse_from != null:
+			fuse(_fuse_from, it)  # refused (and nothing changes) unless they touch
+			_fuse_from = null
 	elif event is InputEventMouseMotion:
 		_mouse = (event as InputEventMouseMotion).position
 		if not _held_cells.is_empty():
@@ -257,6 +284,8 @@ func _draw() -> void:
 	var font: Font = get_theme_default_font()
 	draw_string(font, Vector2(tray.position.x, ORIGIN.y - 8), "R rotate", HORIZONTAL_ALIGNMENT_RIGHT,
 			tray.size.x, 8, GOLD)
+	# TODO(design): fuse control placement/style. Placeholder hint in the tray's empty top strip.
+	draw_string(font, tray.position + Vector2(0, 10), "Right-drag fuse", HORIZONTAL_ALIGNMENT_CENTER, tray.size.x, 8, GOLD)
 	for i: int in cfg.shapes.size():
 		var shape: String = cfg.shapes.keys()[i]
 		_draw_shape(shape_cells(shape), _tray_shape_origin(i), _color(shape))
