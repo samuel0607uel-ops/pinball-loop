@@ -1,0 +1,15 @@
+{
+	"_notes": [
+		"Tower loop window tunables. Units: px, px/s, s. Coordinates are the 320x108 tower panel.",
+		"TODO(design): placeholder motion, not final. Speeds will later come from gear/backpack stats; what ends a level (waves/kills) replaces dwell_time once combat exists.",
+		"Cycle: dwell_time on a level (shaft still, hero crosses the shaft diagonally), then climb_time of straight-up climbing at climb_speed (shaft scrolls), then the next level.",
+		"cross is the dwell diagonal [width, rise] in px, centered on the chain. It is clamped so the whole hero stays inside the shaft and the frame; successive levels walk it back and forth.",
+		"loop_length is one repeating stretch of shaft (one arch); keep it a multiple of 16 so the brick rows tile."
+	],
+	"dwell_time": 4.0,
+	"climb_time": 2.0,
+	"cross": [88, 38],
+	"climb_speed": 24.0,
+	"loop_length": 96,
+	"step_length": 12.0
+}
