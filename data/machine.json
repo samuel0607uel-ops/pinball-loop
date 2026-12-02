@@ -4,7 +4,8 @@
 		"TODO(design): every number below is a first-pass placeholder (peg physics constants, rest-on-peg, ball-ball collisions, ball cap, injector feel). Tune by playtest.",
 		"Pegs sit on the hole grid: even rows over the dividers, odd rows over the hole centers.",
 		"No tunneling while sim.max_speed / 240 < sim.ball_radius + the smallest circle radius (tests assert it).",
-		"TODO(design): swarm is the overflow swarm stand-in: drops refused at sim.max_balls join one cluster drawn at (x, y). Placement and look are placeholders; whether it pays, moves, collides, drains back into the sim or merges, and its budgets, are undecided."
+		"TODO(design): swarm is the overflow swarm stand-in: drops refused at sim.max_balls join one cluster drawn at (x, y). Placement and look are placeholders; whether it pays, moves, collides, drains back into the sim or merges, and its budgets, are undecided.",
+		"TODO(design): fusion is the ball-to-ball fusion stand-in, off by default. When enabled, two live balls that touch (under sim.ball_collisions) become one: the lower-index ball stays and moves to lerp(first, second, blend) in position and velocity (0.5 = midpoint, averaged velocity; 0 = keep first). Which balls fuse, what the result becomes (size, value, payout), recipes and fusion caps are undecided."
 	],
 	"seed": 1,
 	"sim": {
@@ -23,6 +24,7 @@
 		"unstick_speed": 60.0
 	},
 	"swarm": { "x": 120.0, "y": 22.0 },
+	"fusion": { "enabled": false, "blend": 0.5 },
 	"box": { "left": 10.0, "right": 310.0, "top": 8.0 },
 	"pegs": { "radius": 2.5, "rows": 13, "top": 56.0, "row_gap": 20.0 },
 	"holes": { "count": 10, "top": 300.0, "floor": 348.0, "divider_radius": 1.5 },

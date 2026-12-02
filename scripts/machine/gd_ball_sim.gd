@@ -4,12 +4,15 @@ extends BallSim
 ## - semi-implicit Euler at a fixed dt, linear damping, hard speed cap
 ## - box walls are half-planes (infinitely thick: nothing thin to tunnel through)
 ## - static circles (pegs, divider pieces) bucketed once into a uniform grid
-## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out)
+## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out);
+##   with cfg.fusion.enabled (stand-in, off in data) touching balls fuse into one instead of bouncing
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
 ## Ball-vs-static bounces since setup. Debug/tests: does a drop actually rattle?
 var static_bounces: int = 0
+## Ball-to-ball fusions (data/machine.json "fusion" stand-in): each one removed one live ball.
+var fusions: int = 0
 
 var _pos := PackedVector2Array()
 var _vel := PackedVector2Array()
@@ -29,6 +32,9 @@ var _wall_bounce: float
 var _wall_keep: float
 var _rest_on_peg: bool
 var _unstick: float
+var _fuse: bool
+var _blend: float
+var _dead := PackedByteArray()  # per-step: balls fused into a lower index, removed after the pass
 
 var _min_x: float  # box walls, already pulled in by the ball radius
 var _max_x: float
@@ -69,6 +75,9 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	_wall_keep = 1.0 - float(s.wall_friction)
 	_rest_on_peg = s.rest_on_peg
 	_unstick = s.unstick_speed
+	# TODO(design): ball-to-ball fusion stand-in (off in data). Real recipes, results and caps are undecided.
+	_fuse = cfg.fusion.enabled
+	_blend = cfg.fusion.blend
 	_rng.seed = int(cfg.seed)
 
 	_min_x = float(box.left) + _r
@@ -227,7 +236,13 @@ func _collide_balls() -> void:
 	var d_min: float = 2.0 * _r
 	var d_min2: float = d_min * d_min
 	var half_e: float = (1.0 + _ball_bounce) * 0.5
+	var fused: int = 0
+	if _fuse:
+		_dead.resize(n)
+		_dead.fill(0)
 	for i: int in n:
+		if _fuse and _dead[i] != 0:
+			continue
 		var p: Vector2 = _pos[i]
 		var cx: int = clampi(int(p.x * inv), 0, gw1)
 		var cy: int = clampi(int(p.y * inv), 0, gh1)
@@ -238,7 +253,13 @@ func _collide_balls() -> void:
 					if j > i:
 						var d: Vector2 = _pos[j] - p
 						var d2: float = d.length_squared()
-						if d2 < d_min2 and d2 > 0.0:
+						if d2 < d_min2 and _fuse:
+							if _dead[j] == 0:  # i keeps the slot; j goes when the pass ends
+								p = p.lerp(_pos[j], _blend)
+								_vel[i] = _vel[i].lerp(_vel[j], _blend)
+								_dead[j] = 1
+								fused += 1
+						elif d2 < d_min2 and d2 > 0.0:
 							var dist: float = sqrt(d2)
 							var nrm: Vector2 = d / dist
 							var push: Vector2 = nrm * ((d_min - dist) * 0.5)
@@ -251,6 +272,16 @@ func _collide_balls() -> void:
 								_vel[j] -= imp
 					j = _next[j]
 		_pos[i] = p
+	if fused == 0:
+		return
+	fusions += fused
+	for k: int in range(n - 1, -1, -1):  # back to front, so the swapped-in last ball is always live
+		if _dead[k] != 0:
+			var last: int = _pos.size() - 1
+			_pos[k] = _pos[last]
+			_vel[k] = _vel[last]
+			_pos.resize(last)
+			_vel.resize(last)
 
 
 func _cx(x: float) -> int:
