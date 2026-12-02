@@ -1,0 +1,17 @@
+{
+	"_notes": [
+		"One placeholder tower stage. The wave order is locked by the design: common, common, elite, common, boss.",
+		"TODO(design): replace wave_seconds with real combat / wave-clear rules. Waves clear on this timer only so the cycle is visible.",
+		"TODO(design): what happens after the boss. For now: a 'STAGE CLEAR' beat for clear_seconds, then the same five waves loop.",
+		"TODO(design): enemy counts, names, labels and per-wave timing. Nothing here is an encounter table.",
+		"types: label is the tower readout text; color and size (px) are the placeholder foe rect drawn in the shaft."
+	],
+	"waves": ["common", "common", "elite", "common", "boss"],
+	"wave_seconds": 4.0,
+	"clear_seconds": 2.0,
+	"types": {
+		"common": { "label": "COMMON", "color": "#8a9a78", "size": 10 },
+		"elite": { "label": "ELITE", "color": "#a070d0", "size": 14 },
+		"boss": { "label": "BOSS", "color": "#d04a3a", "size": 22 }
+	}
+}

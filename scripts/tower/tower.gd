@@ -6,6 +6,8 @@ extends Node2D
 ## the Tower SubViewport in main.tscn. Motion numbers come from data/tower.json.
 ## TODO(design): real climber/shaft art, what the climb is measured in (floors? stages?).
 ## Two-state dwell/climb motion is parked in refs/parked-tower-dwell-climb/ until real levels and combat exist.
+## Also shows the current stage's five-wave cycle (Stage, data/stage.json): a small readout top left
+## and a placeholder foe rect in the shaft above the climber.
 
 const CONFIG := "res://data/tower.json"
 const SIZE := Vector2(320, 108)
@@ -32,6 +34,7 @@ const STEEL := Color(0.72, 0.76, 0.8)
 ## Total px climbed since start. Only ever grows; the view loops on it.
 var climbed: float = 0.0
 var cfg: Dictionary
+var stage: Stage = Stage.new()
 
 
 func _ready() -> void:
@@ -43,6 +46,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	advance(delta)
+	stage.tick(delta)
 
 
 ## Climb for dt seconds. Public so tests can drive it without frames.
@@ -78,6 +82,7 @@ func _draw() -> void:
 		draw_rect(Rect2(CLIMBER.x - 1, y, 2, 4), CHAIN)
 		y += 6.0
 	_draw_climber()
+	_draw_wave()
 
 	# Ember glow rising from below, then the frame.
 	var glow: float = SIZE.y - EMBER_HEIGHT
@@ -118,6 +123,28 @@ func _draw_stretch(top: float) -> void:
 	for i: int in 5:
 		draw_rect(Rect2(SHAFT_LEFT - 10 + i * 2, top + 6, 2, 6 + (i * 7) % 9), MOSS)
 		draw_rect(Rect2(SHAFT_RIGHT + i * 2, top + 60, 2, 5 + (i * 5) % 8), MOSS)
+
+
+## Placeholder wave readout over the left wall, and the wave's foe as a colored rect above the climber.
+## TODO(design): real wave HUD and enemy art.
+func _draw_wave() -> void:
+	var font: Font = ThemeDB.fallback_font
+	draw_rect(Rect2(6, 6, 62, 27), Color(MORTAR, 0.8))
+	var title: String = "STAGE CLEAR" if stage.cleared else "WAVE %d/%d" % [stage.wave, stage.waves.size()]
+	draw_string(font, Vector2(9, 15), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, GOLD if stage.cleared else STEEL)
+	for i: int in stage.waves.size():
+		var c := Color(stage.types[stage.waves[i]].color)
+		var current: bool = not stage.cleared and i + 1 == stage.wave
+		var done: bool = stage.cleared or i + 1 < stage.wave
+		draw_rect(Rect2(9 + i * 11, 26 if current else 27, 9, 4 if current else 3), c if current or done else Color(c, 0.25))
+	if stage.cleared:
+		return
+	var t: Dictionary = stage.types[stage.wave_type()]
+	draw_string(font, Vector2(9, 24), t.label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(t.color))
+	var s: int = t.size
+	var foe := Rect2(CLIMBER.x - s / 2, 40 - s, s, s)
+	draw_rect(foe, Color(t.color))
+	draw_rect(foe.grow(-0.5), MORTAR, false, 1.0)
 
 
 func _draw_climber() -> void:
