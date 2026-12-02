@@ -6,7 +6,9 @@ extends Control
 ## Grid size, cell size and shapes come from data/backpack.json. can_place / place / move / remove
 ## drive the grid without the mouse (tests use them). Placeholder art, all drawn in one _draw.
 ## TODO(design): the tray is a temporary debug source of shapes until items drop from holes/bosses.
-## TODO(design): real item art; synergies, capacity UI and the rest of the inventory chrome.
+## Placeholder adjacency synergies: synergies() / in_synergy() derive them from `items` on every
+## call (never stored or saved), and synergizing items get a gold edge.
+## TODO(design): real item art; capacity UI and the rest of the inventory chrome.
 
 const CONFIG := "res://data/backpack.json"
 const FRAME := 3.0  # gold frame thickness, px (matches the tower window)
@@ -92,6 +94,30 @@ func move(it: Item, at: Vector2i, cells: Array[Vector2i] = []) -> bool:
 func remove(it: Item) -> void:
 	items.erase(it)
 	queue_redraw()
+
+
+## Placeholder: one synergy per pair of placed items whose cells share an edge (a corner isn't
+## enough). Computed from the current placement, so place / move / remove / a load can't leave it stale.
+## TODO(design): the real rules (which items synergize, by what, any group/fusion rule) and any bonus.
+func synergies() -> Array[Array]:
+	var out: Array[Array] = []
+	for i: int in items.size():
+		for j: int in range(i + 1, items.size()):
+			if _touching(items[i], items[j]):
+				out.append([items[i], items[j]])
+	return out
+
+
+func in_synergy(it: Item) -> bool:
+	return synergies().any(func(pair: Array) -> bool: return it in pair)
+
+
+func _touching(a: Item, b: Item) -> bool:
+	for c: Vector2i in a.cells:
+		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			if a.at + c + d - b.at in b.cells:
+				return true
+	return false
 
 
 func item_at(p: Vector2i) -> Item:
@@ -235,8 +261,13 @@ func _draw() -> void:
 		var shape: String = cfg.shapes.keys()[i]
 		_draw_shape(shape_cells(shape), _tray_shape_origin(i), _color(shape))
 
+	# TODO(design): synergy readout style/placement. Placeholder: a gold edge on synergizing items.
+	var lit: Array = []
+	for pair: Array in synergies():
+		lit.append_array(pair)
 	for it: Item in items:
-		_draw_shape(it.cells, ORIGIN + Vector2(it.at * cell), _color(it.shape, 0.35 if it == _held_item else 1.0))
+		var color: Color = _color(it.shape, 0.35 if it == _held_item else 1.0)
+		_draw_shape(it.cells, ORIGIN + Vector2(it.at * cell), color, GOLD if it in lit else color.darkened(0.45))
 
 	# Held: where it would land (red if it can't), then the shape itself on the mouse.
 	if not _held_cells.is_empty():
@@ -256,8 +287,7 @@ func _draw() -> void:
 
 
 ## One shape as joined tiles: each cell inset 2 px, bridged to its right/down neighbours.
-func _draw_shape(cells: Array[Vector2i], top_left: Vector2, color: Color) -> void:
-	var edge: Color = color.darkened(0.45)
+func _draw_shape(cells: Array[Vector2i], top_left: Vector2, color: Color, edge: Color = color.darkened(0.45)) -> void:
 	for c: Vector2i in cells:
 		var r := Rect2(top_left + Vector2(c * cell), Vector2(cell, cell)).grow(-2)
 		draw_rect(r, edge)

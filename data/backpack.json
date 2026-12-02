@@ -3,7 +3,8 @@
 		"Bare backpack grid tunables. Units: cells, px. Drawn in the lower-right panel under the tower.",
 		"TODO(design): grid size, cell size and every shape here are placeholders, not final. 8x9 cells at 24 px fits the 320x252 panel next to the debug tray.",
 		"Shape cells are [x, y] offsets from the shape's top-left; keep each within 3 wide x 2 tall so it fits a tray slot.",
-		"TODO(design): shape names/colors are throwaway debug-tray stand-ins, not items. Real items and where they drop from are undecided."
+		"TODO(design): shape names/colors are throwaway debug-tray stand-ins, not items. Real items and where they drop from are undecided.",
+		"Placeholder synergy: any two placed items with cells sharing an edge (not just a corner) are one adjacency synergy, derived from placement, no bonus. TODO(design): the real synergy rules, tags and bonuses."
 	],
 	"grid": [8, 9],
 	"cell": 24,
