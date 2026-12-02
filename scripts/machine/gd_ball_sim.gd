@@ -6,6 +6,7 @@ extends BallSim
 ## - static circles (pegs, divider pieces) bucketed once into a uniform grid
 ## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out);
 ##   with cfg.fusion.enabled (stand-in, off in data) touching balls fuse into one instead of bouncing
+## - with cfg.split.enabled (stand-in, off in data) a ball's first static-circle bounce splits it in two
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -13,6 +14,8 @@ extends BallSim
 var static_bounces: int = 0
 ## Ball-to-ball fusions (data/machine.json "fusion" stand-in): each one removed one live ball.
 var fusions: int = 0
+## Ball-to-ball splits (data/machine.json "split" stand-in): each one added one live ball.
+var splits: int = 0
 
 var _pos := PackedVector2Array()
 var _vel := PackedVector2Array()
@@ -35,6 +38,9 @@ var _unstick: float
 var _fuse: bool
 var _blend: float
 var _dead := PackedByteArray()  # per-step: balls fused into a lower index, removed after the pass
+var _split: bool
+var _kick: float
+var _was_split := PackedByteArray()  # per ball, kept in step with _pos: 1 = already split (never again)
 
 var _min_x: float  # box walls, already pulled in by the ball radius
 var _max_x: float
@@ -78,6 +84,9 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	# TODO(design): ball-to-ball fusion stand-in (off in data). Real recipes, results and caps are undecided.
 	_fuse = cfg.fusion.enabled
 	_blend = cfg.fusion.blend
+	# TODO(design): ball-to-ball split stand-in (off in data). Real triggers, results, caps and chain rules are undecided.
+	_split = cfg.split.enabled
+	_kick = cfg.split.kick
 	_rng.seed = int(cfg.seed)
 
 	_min_x = float(box.left) + _r
@@ -121,6 +130,7 @@ func spawn(pos: Vector2, vel: Vector2) -> bool:
 		return false
 	_pos.append(pos)
 	_vel.append(vel)
+	_was_split.append(0)
 	return true
 
 
@@ -150,6 +160,8 @@ func step(dt: float) -> void:
 	var inv: float = 1.0 / _cell  # grid lookups are inlined: script calls dominate at 1000 balls
 	var gw1: int = _gw - 1
 	var gh1: int = _gh - 1
+	var born_p := PackedVector2Array()  # split stand-in: new balls join after the pass, so none moves twice
+	var born_v := PackedVector2Array()
 	var i: int = 0
 	while i < _pos.size():
 		var p: Vector2 = _pos[i]
@@ -178,6 +190,7 @@ func step(dt: float) -> void:
 				v.x *= _wall_keep
 
 		var c: int = clampi(int(p.y * inv), 0, gh1) * _gw + clampi(int(p.x * inv), 0, gw1)
+		var bounced: bool = false
 		for k: int in range(_cell_start[c], _cell_start[c + 1]):
 			var s: int = _cell_items[k]
 			var d: Vector2 = p - _sc_pos[s]
@@ -191,6 +204,7 @@ func step(dt: float) -> void:
 			var vn: float = v.dot(n)
 			if vn < 0.0:
 				static_bounces += 1
+				bounced = true
 				v = (v - n * vn) * _peg_keep - n * (vn * _peg_bounce)
 			# TODO(design): may a ball rest on a peg? With rest_on_peg off, a ball parked on
 			# top of a circle is rolled off sideways so the field never jams.
@@ -208,12 +222,28 @@ func step(dt: float) -> void:
 			var last: int = _pos.size() - 1
 			_pos[i] = _pos[last]
 			_vel[i] = _vel[last]
+			_was_split[i] = _was_split[last]
 			_pos.resize(last)
 			_vel.resize(last)
+			_was_split.resize(last)
 			continue
+		# Split stand-in: a live ball that just bounced, never split before, with room under the cap.
+		# At the cap the split is refused and the ball goes on untouched (it may split at a later bounce).
+		if _split and bounced and _was_split[i] == 0 and _pos.size() + born_p.size() < _max_balls:
+			var kick := Vector2(_kick, 0.0)
+			born_p.append(p)
+			born_v.append(v + kick)
+			v -= kick
+			_was_split[i] = 1
 		_pos[i] = p
 		_vel[i] = v
 		i += 1
+	if not born_p.is_empty():
+		_pos.append_array(born_p)
+		_vel.append_array(born_v)
+		for _k: int in born_p.size():
+			_was_split.append(1)
+		splits += born_p.size()
 
 	if _ball_collisions:
 		_collide_balls()
@@ -280,8 +310,10 @@ func _collide_balls() -> void:
 			var last: int = _pos.size() - 1
 			_pos[k] = _pos[last]
 			_vel[k] = _vel[last]
+			_was_split[k] = _was_split[last]
 			_pos.resize(last)
 			_vel.resize(last)
+			_was_split.resize(last)
 
 
 func _cx(x: float) -> int:
