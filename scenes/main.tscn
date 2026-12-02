@@ -70,3 +70,15 @@ offset_right = 590.0
 offset_bottom = 124.0
 mouse_filter = 2
 theme_override_constants/separation = 4
+
+[node name="AutoClimb" type="Button" parent="."]
+layout_mode = 0
+offset_left = 594.0
+offset_top = 6.0
+offset_right = 634.0
+offset_bottom = 18.0
+tooltip_text = "Auto climb"
+focus_mode = 0
+theme_override_font_sizes/font_size = 8
+toggle_mode = true
+text = "Auto"

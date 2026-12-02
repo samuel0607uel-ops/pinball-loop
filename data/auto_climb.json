@@ -1,0 +1,11 @@
+{
+	"_notes": [
+		"Auto-climb toggle (the Auto button, top right of the tower slot). Session-only placeholder: nothing here is saved.",
+		"TODO(design): start_on is a stand-in default. Off for now so the player opts in.",
+		"TODO(design): rate is a stand-in: placeholder progress units per second while the toggle is on. What that progress represents (waves, stages, height, ...) is undecided; nothing reads it yet.",
+		"TODO(design): how auto-climb should interact with the tower's background climb (tower.json) and the wave timer (stage.json). It gates neither; both run the same either way.",
+		"TODO(design): between-session AFK climb / offline progress belongs to the later save / meta-progression slice."
+	],
+	"start_on": false,
+	"rate": 1.0
+}
