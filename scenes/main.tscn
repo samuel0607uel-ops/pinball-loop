@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://scenes/machine.tscn" id="1_machine"]
 [ext_resource type="Script" path="res://scripts/main.gd" id="2_main"]
 [ext_resource type="PackedScene" path="res://scenes/tower.tscn" id="3_tower"]
+[ext_resource type="PackedScene" path="res://scenes/backpack.tscn" id="4_backpack"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -45,13 +46,12 @@ render_target_update_mode = 4
 
 [node name="TowerLoop" parent="Tower/SubViewport" instance=ExtResource("3_tower")]
 
-[node name="Backpack" type="ColorRect" parent="."]
+[node name="Backpack" parent="." instance=ExtResource("4_backpack")]
 layout_mode = 0
 offset_left = 320.0
 offset_top = 90.0
 offset_right = 640.0
 offset_bottom = 360.0
-color = Color(0.18, 0.14, 0.11, 1)
 
 [node name="Coins" type="Label" parent="."]
 layout_mode = 0
