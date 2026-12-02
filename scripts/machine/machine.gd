@@ -24,9 +24,13 @@ var coins: int:
 var hole_hits := PackedInt32Array()
 ## Balls recycled without landing (non-finite). Costs nothing: the session just carries on.
 var recycled: int = 0
-## Drops refused because the sim was at its ball cap.
-## TODO(design): overflow should merge into swarm/cluster objects; for now it is only counted.
+## Drops refused because the sim was at its ball cap (lifetime count).
 var overflow: int = 0
+## Overflow swarm stand-in: balls refused at the cap, held in one cluster drawn by the injector
+## (data/machine.json "swarm"). Lives outside the sim, so it never counts against sim.max_balls.
+## Every refused drop joins it; nothing leaves it yet. Session-only, not saved.
+## TODO(design): real swarm rules: does it pay, move, collide, drain back into the sim, merge/split; budgets.
+var swarm: int = 0
 ## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
 ## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
 var ball_ability: String = ""
@@ -76,6 +80,7 @@ func drop(charge: float) -> bool:
 	if sim.spawn(pos, vel):
 		return true
 	overflow += 1
+	swarm += 1
 	return false
 
 
@@ -124,6 +129,25 @@ func _draw() -> void:
 	var color: Color = ball_color()
 	for p: Vector2 in sim.positions():
 		draw_circle(p, r, color)
+
+	# Overflow swarm stand-in: up to 7 hex-packed dim balls, and how many it holds under them.
+	# TODO(design): placement and look.
+	if swarm > 0:
+		var at := Vector2(cfg.swarm.x, cfg.swarm.y)
+		for k: int in mini(swarm, 7):
+			var off: Vector2 = Vector2.ZERO if k == 0 else Vector2.from_angle(k * TAU / 6.0) * 2.0 * r
+			draw_circle(at + off, r, color.darkened(0.4))
+		var sr: Rect2 = swarm_rect()
+		draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, sr.end.y - 2.0), "+%d" % swarm,
+				HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 8, TEXT_COLOR)
+
+
+## Where the swarm stand-in draws, in machine-panel px: the cluster (center ball + one ring)
+## plus one 8 px count line under it, wide enough for "+9999".
+func swarm_rect() -> Rect2:
+	var e: float = 3.0 * float(cfg.sim.ball_radius)
+	var w: float = maxf(2.0 * e, 40.0)
+	return Rect2(float(cfg.swarm.x) - w / 2.0, float(cfg.swarm.y) - e, w, 2.0 * e + 10.0)
 
 
 ## Ball tint: BALL_COLOR, or ABILITY_COLOR while a backpack ball ability is on.
