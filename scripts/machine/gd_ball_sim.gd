@@ -7,6 +7,7 @@ extends BallSim
 ## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out);
 ##   with cfg.fusion.enabled (stand-in, off in data) touching balls fuse into one instead of bouncing
 ## - with cfg.split.enabled (stand-in, off in data) a ball's first static-circle bounce splits it in two
+## - with cfg.magnetism.enabled (stand-in, off in data) live balls within range pull on each other
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -41,6 +42,9 @@ var _dead := PackedByteArray()  # per-step: balls fused into a lower index, remo
 var _split: bool
 var _kick: float
 var _was_split := PackedByteArray()  # per ball, kept in step with _pos: 1 = already split (never again)
+var _magnet: bool
+var _magnet_range: float
+var _magnet_strength: float
 
 var _min_x: float  # box walls, already pulled in by the ball radius
 var _max_x: float
@@ -87,6 +91,11 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	# TODO(design): ball-to-ball split stand-in (off in data). Real triggers, results, caps and chain rules are undecided.
 	_split = cfg.split.enabled
 	_kick = cfg.split.kick
+	# TODO(design): ball-to-ball magnetism stand-in (off in data). Real range, strength, falloff, which balls
+	# are magnetic, and magnetism together with fusion or split are undecided.
+	_magnet = cfg.magnetism.enabled
+	_magnet_range = cfg.magnetism.range
+	_magnet_strength = cfg.magnetism.strength
 	_rng.seed = int(cfg.seed)
 
 	_min_x = float(box.left) + _r
@@ -162,6 +171,8 @@ func step(dt: float) -> void:
 	var gh1: int = _gh - 1
 	var born_p := PackedVector2Array()  # split stand-in: new balls join after the pass, so none moves twice
 	var born_v := PackedVector2Array()
+	if _magnet:
+		_magnetize(dt)
 	var i: int = 0
 	while i < _pos.size():
 		var p: Vector2 = _pos[i]
@@ -253,16 +264,10 @@ func _collide_balls() -> void:
 	var n: int = _pos.size()
 	if n < 2:
 		return
-	_head.fill(-1)
-	_next.resize(n)
+	_bucket_balls()
 	var inv: float = 1.0 / _cell
 	var gw1: int = _gw - 1
 	var gh1: int = _gh - 1
-	for i: int in n:
-		var q: Vector2 = _pos[i]
-		var c: int = clampi(int(q.y * inv), 0, gh1) * _gw + clampi(int(q.x * inv), 0, gw1)
-		_next[i] = _head[c]
-		_head[c] = i
 	var d_min: float = 2.0 * _r
 	var d_min2: float = d_min * d_min
 	var half_e: float = (1.0 + _ball_bounce) * 0.5
@@ -314,6 +319,52 @@ func _collide_balls() -> void:
 			_pos.resize(last)
 			_vel.resize(last)
 			_was_split.resize(last)
+
+
+## Magnetism stand-in: every pair of live balls closer than range (center to center) gets strength px/s^2
+## toward each other, equal and opposite, from start-of-step positions. Velocity only: no spawn, fuse or split.
+## ponytail: scans (2k+1)^2 ball cells, k = ceil(range / cell); fine for small counts, revisit before
+## it runs at the cap (shorter range, coarser grid, or the native port).
+func _magnetize(dt: float) -> void:
+	var n: int = _pos.size()
+	if n < 2:
+		return
+	_bucket_balls()
+	var inv: float = 1.0 / _cell
+	var reach: int = ceili(_magnet_range * inv)
+	var r2: float = _magnet_range * _magnet_range
+	var dv: float = _magnet_strength * dt
+	for i: int in n:
+		var p: Vector2 = _pos[i]
+		var cx: int = clampi(int(p.x * inv), 0, _gw - 1)
+		var cy: int = clampi(int(p.y * inv), 0, _gh - 1)
+		for gy: int in range(maxi(cy - reach, 0), mini(cy + reach + 1, _gh)):
+			for gx: int in range(maxi(cx - reach, 0), mini(cx + reach + 1, _gw)):
+				var j: int = _head[gy * _gw + gx]
+				while j != -1:
+					if j > i:
+						var d: Vector2 = _pos[j] - p
+						var d2: float = d.length_squared()
+						if d2 < r2 and d2 > 0.0:
+							var pull: Vector2 = d * (dv / sqrt(d2))
+							_vel[i] += pull
+							_vel[j] -= pull
+					j = _next[j]
+
+
+## Ball grid: per-cell linked lists of live balls at their current positions.
+func _bucket_balls() -> void:
+	var n: int = _pos.size()
+	_head.fill(-1)
+	_next.resize(n)
+	var inv: float = 1.0 / _cell
+	var gw1: int = _gw - 1
+	var gh1: int = _gh - 1
+	for i: int in n:
+		var q: Vector2 = _pos[i]
+		var c: int = clampi(int(q.y * inv), 0, gh1) * _gw + clampi(int(q.x * inv), 0, gw1)
+		_next[i] = _head[c]
+		_head[c] = i
 
 
 func _cx(x: float) -> int:
