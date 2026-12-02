@@ -1,0 +1,13 @@
+{
+	"_notes": [
+		"Placeholder machine upgrades: a spend sink for session coins, nothing more.",
+		"TODO(design): every name, cost, effect size and max_level here is a throwaway stand-in. Real machine upgrades are an open question.",
+		"TODO(design): max_level 1 = one-shot. Cost is flat per level for now (no scaling).",
+		"Effects only touch payouts on landing: hole coins * (product of mult^level), rounded, + (sum of bonus * level). TODO(design): stacking order and rounding.",
+		"Nothing bought = payouts exactly match data/hole_rewards.json."
+	],
+	"upgrades": {
+		"pay_plus": { "name": "+1 Pay", "cost": 10, "max_level": 3, "bonus": 1 },
+		"pay_double": { "name": "x2 Pay", "cost": 50, "max_level": 1, "mult": 2.0 }
+	}
+}

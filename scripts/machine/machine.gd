@@ -83,7 +83,7 @@ func tick() -> void:
 			recycled += 1
 		else:
 			hole_hits[hole] += 1
-			session.coins += _rewards[hole]
+			session.coins += session.upgrades.payout(_rewards[hole])
 
 
 func _draw() -> void:
@@ -110,10 +110,10 @@ func _draw() -> void:
 	draw_line(pivot, knob, PEG_COLOR, 2.0)
 	draw_circle(knob, 3.0, BALL_COLOR.lerp(Color.ORANGE_RED, _charge))
 
-	# Hole payouts under each hole.
+	# Hole payouts under each hole (with bought upgrades).
 	var w: float = (right - left) / int(holes.count)
 	for k: int in _rewards.size():
-		draw_string(ThemeDB.fallback_font, Vector2(left + k * w, floor_y + 12.0), str(_rewards[k]),
+		draw_string(ThemeDB.fallback_font, Vector2(left + k * w, floor_y + 12.0), str(session.upgrades.payout(_rewards[k])),
 				HORIZONTAL_ALIGNMENT_CENTER, w, 8, TEXT_COLOR)
 
 	var r: float = cfg.sim.ball_radius
