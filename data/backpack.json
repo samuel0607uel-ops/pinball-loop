@@ -5,10 +5,12 @@
 		"Shape cells are [x, y] offsets from the shape's top-left; keep each within 3 wide x 2 tall so it fits a tray slot.",
 		"TODO(design): shape names/colors are throwaway debug-tray stand-ins, not items. Real items and where they drop from are undecided.",
 		"Placeholder synergy: any two placed items with cells sharing an edge (not just a corner) are one adjacency synergy, derived from placement, no bonus. TODO(design): the real synergy rules, tags and bonuses.",
-		"Placeholder fusion: two items in an adjacency synergy can fuse; both go and one item with the first's shape and cells takes the first's spot. Only that placed item is saved. TODO(design): real fusion recipes, which items fuse, and what they become."
+		"Placeholder fusion: two items in an adjacency synergy can fuse; both go and one item with the first's shape and cells takes the first's spot. Only that placed item is saved. TODO(design): real fusion recipes, which items fuse, and what they become.",
+		"Placeholder effects: strength = strength_per_item per placed item, derived from placement (never saved). The tower climbs at climb_speed x (1 + climb_per_strength x strength); at strength 0 that is exactly tower.json climb_speed. Any strength > 0 gives balls the ball_ability tag (drawn as a tint, no physics change). TODO(design): the real strength formula, climb bonus, ball abilities and how they scale."
 	],
 	"grid": [8, 9],
 	"cell": 24,
+	"effects": { "strength_per_item": 1, "climb_per_strength": 0.1, "ball_ability": "glow" },
 	"shapes": {
 		"bar": { "cells": [[0, 0], [1, 0], [2, 0]], "color": "#8a6a3a" },
 		"square": { "cells": [[0, 0], [1, 0], [0, 1], [1, 1]], "color": "#4a7a8c" },

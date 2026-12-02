@@ -10,6 +10,8 @@ extends Control
 ## call (never stored or saved), and synergizing items get a gold edge.
 ## Placeholder fusions: can_fuse / fuse turn two synergizing items into one stand-in item; in play,
 ## right-drag from one item onto a touching one. Only the placed result exists (and is saved).
+## Placeholder effects: strength() / climb_scale() / ball_ability() derive from `items` on every call;
+## Main feeds them to the tower's climb and the machine's balls.
 ## TODO(design): real item art; capacity UI and the rest of the inventory chrome.
 
 const CONFIG := "res://data/backpack.json"
@@ -130,6 +132,26 @@ func fuse(a: Item, b: Item) -> Item:
 	remove(a)
 	remove(b)
 	return place(a.shape, a.at, a.cells)
+
+
+## Placeholder backpack strength: strength_per_item (data/backpack.json effects) per placed item.
+## Computed from `items` on every call (never stored or saved), so place / move / remove / fuse /
+## a load can't leave it stale. Synergies and fusions add nothing beyond the items they leave.
+## TODO(design): the real strength formula (item stats, synergy / fusion bonuses, ...).
+func strength() -> int:
+	return items.size() * int(cfg.effects.strength_per_item)
+
+
+## Placeholder climb effectiveness: multiplier on tower.json climb_speed, exactly 1.0 at strength 0.
+## TODO(design): the real climb bonus.
+func climb_scale() -> float:
+	return 1.0 + strength() * float(cfg.effects.climb_per_strength)
+
+
+## Placeholder ball ability tag from data, "" (none) at strength 0.
+## TODO(design): real ball abilities, which items grant them, and scaling "into absurd territory".
+func ball_ability() -> String:
+	return String(cfg.effects.ball_ability) if strength() > 0 else ""
 
 
 func _touching(a: Item, b: Item) -> bool:

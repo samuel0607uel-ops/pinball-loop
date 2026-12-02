@@ -11,6 +11,7 @@ const WALL_COLOR := Color(0.35, 0.38, 0.5)
 const PEG_COLOR := Color(0.75, 0.78, 0.9)
 const BALL_COLOR := Color(1.0, 0.85, 0.4)
 const TEXT_COLOR := Color(0.9, 0.9, 0.7)
+const ABILITY_COLOR := Color(0.3, 0.9, 0.85)  # tower's TEAL
 
 var sim: BallSim = GDBallSim.new()
 ## Session total that landings pay into. Main swaps in its shared one; standalone (tests) uses this.
@@ -26,6 +27,9 @@ var recycled: int = 0
 ## Drops refused because the sim was at its ball cap.
 ## TODO(design): overflow should merge into swarm/cluster objects; for now it is only counted.
 var overflow: int = 0
+## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
+## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
+var ball_ability: String = ""
 
 ## Read-only after _ready: data/machine.json, and the static circles (pegs, then divider pieces).
 var cfg: Dictionary
@@ -117,8 +121,14 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_CENTER, w, 8, TEXT_COLOR)
 
 	var r: float = cfg.sim.ball_radius
+	var color: Color = ball_color()
 	for p: Vector2 in sim.positions():
-		draw_circle(p, r, BALL_COLOR)
+		draw_circle(p, r, color)
+
+
+## Ball tint: BALL_COLOR, or ABILITY_COLOR while a backpack ball ability is on.
+func ball_color() -> Color:
+	return BALL_COLOR if ball_ability.is_empty() else ABILITY_COLOR
 
 
 ## Static circles for the sim: the peg field, then each hole divider as a stack of small circles.

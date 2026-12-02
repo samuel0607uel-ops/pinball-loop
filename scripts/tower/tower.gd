@@ -35,6 +35,8 @@ const STEEL := Color(0.72, 0.76, 0.8)
 var climbed: float = 0.0
 var cfg: Dictionary
 var stage: Stage = Stage.new()
+## Multiplier on climb_speed. Main sets it from the backpack (Backpack.climb_scale); 1.0 standalone.
+var climb_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -51,8 +53,13 @@ func _process(delta: float) -> void:
 
 ## Climb for dt seconds. Public so tests can drive it without frames.
 func advance(dt: float) -> void:
-	climbed += float(cfg.get("climb_speed", 0.0)) * dt
+	climbed += speed() * dt
 	queue_redraw()
+
+
+## Effective climb speed, px/s: climb_speed x climb_scale (exactly climb_speed with no backpack).
+func speed() -> float:
+	return float(cfg.get("climb_speed", 0.0)) * climb_scale
 
 
 ## How far (px, 0..loop_length) the current loop has scrolled. Whole pixels keep the art crisp.

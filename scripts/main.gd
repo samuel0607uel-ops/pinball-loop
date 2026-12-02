@@ -7,6 +7,9 @@ extends Control
 ## Persistent save: _ready auto-loads the one local save (SaveGame) so play continues; save_game()
 ## writes it every AUTOSAVE_SECONDS and when Main leaves the tree (a normal close).
 ## TODO(design): no title / continue / new-game screen yet; launch always continues the save.
+## Placeholder backpack effects: every frame the backpack's strength (from its current placement,
+## never saved) sets the tower's climb_scale and the machine's ball ability tag, shown in a small
+## readout at the tower's bottom left.
 
 const BUTTON_COLOR := Color(0.3, 0.22, 0.1)  # backpack's GOLD_DARK
 const BUTTON_HOVER := Color(0.45, 0.34, 0.15)
@@ -31,10 +34,14 @@ var _autosave_left: float = AUTOSAVE_SECONDS
 @onready var _stage_next: Button = $StageSelect/Next
 @onready var _auto_button: Button = $AutoClimb
 @onready var _backpack: Backpack = $Backpack
+@onready var _tower: TowerLoop = $Tower/SubViewport/TowerLoop
+@onready var _machine: DropMachine = $Machine/SubViewport/DropMachine
+# TODO(design): final effects readout placement/style. Placeholder over the tower's bottom-left wall.
+@onready var _effects_label: Label = $Effects
 
 
 func _ready() -> void:
-	($Machine/SubViewport/DropMachine as DropMachine).session = session
+	_machine.session = session
 	# TODO(design): placeholder buttons, not an upgrade screen.
 	for id: String in session.upgrades.defs:
 		var b := Button.new()
@@ -72,10 +79,13 @@ func _ready() -> void:
 	_stage_prev.pressed.connect(func() -> void: select_stage(stage.number - 1))
 	_stage_next.pressed.connect(func() -> void: select_stage(stage.number + 1))
 	_show_stage()
+	_effects_label.add_theme_stylebox_override(&"normal", _box(LABEL_BG))
 	load_game()
+	apply_effects()
 
 
 func _process(delta: float) -> void:
+	apply_effects()  # placement can change on any frame (drag, fuse, load)
 	auto_climb.tick(delta)
 	_show_stage()  # the wave timer can move the stage on any frame
 	_autosave_left -= delta
@@ -137,6 +147,14 @@ func load_game() -> bool:
 	_auto_button.set_pressed_no_signal(auto_climb.on)
 	_show_stage()
 	return true
+
+
+## Feeds the backpack's current placeholder effects to the tower climb, the machine's balls and the readout.
+func apply_effects() -> void:
+	_tower.climb_scale = _backpack.climb_scale()
+	_machine.ball_ability = _backpack.ball_ability()
+	var ability: String = _machine.ball_ability
+	_effects_label.text = "STR %d x%.2f\nBALL %s" % [_backpack.strength(), _tower.climb_scale, "-" if ability.is_empty() else ability]
 
 
 ## What the stage buttons do; the Stage refuses unreached stages.
