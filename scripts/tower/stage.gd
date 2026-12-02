@@ -5,6 +5,11 @@ extends RefCounted
 ## tests drive it with clear_wave().
 ## TODO(design): replace the timer with real combat / wave-clear rules.
 ## TODO(design): post-boss behavior. For now a "stage clear" beat, then the same five waves loop.
+## Stage select: the player can jump to any stage reached this session (select_stage). Every stage
+## runs the same five waves; there is no roster of unique stages.
+## TODO(design): real unlock rule. Stand-in: a stage is reached once the post-boss loop gets to it.
+## TODO(design): how many stages exist. No cap for now; the counter is open-ended.
+## TODO(design): persist reached stages in the save / meta-progression slice. Session-only here.
 
 const CONFIG := "res://data/stage.json"
 
@@ -18,8 +23,10 @@ var clear_seconds: float
 var wave: int = 1
 ## True during the post-boss "stage clear" beat; the next clear_wave() starts wave 1 again.
 var cleared: bool = false
-## Stage count this session. Placeholder state only: not shown or used (no stage select).
+## Current stage (1-based). Every stage runs the same five waves.
 var number: int = 1
+## Highest stage reached this session. Jumping back to an earlier stage never lowers it.
+var reached: int = 1
 var _timer: float = 0.0
 
 
@@ -46,6 +53,7 @@ func clear_wave() -> void:
 		cleared = false
 		wave = 1
 		number += 1
+		reached = maxi(reached, number)
 	elif wave == waves.size():
 		cleared = true
 	else:
@@ -57,3 +65,19 @@ func tick(dt: float) -> void:
 	_timer += dt
 	if _timer >= (clear_seconds if cleared else wave_seconds):
 		clear_wave()
+
+
+func can_select(n: int) -> bool:
+	return n >= 1 and n <= reached
+
+
+## Jump to a reached stage, starting it at wave 1 with a fresh wave timer. Unreached stages are
+## refused (returns false, no change). TODO(design): a mid-wave jump simply drops the current wave.
+func select_stage(n: int) -> bool:
+	if not can_select(n):
+		return false
+	number = n
+	wave = 1
+	cleared = false
+	_timer = 0.0
+	return true
