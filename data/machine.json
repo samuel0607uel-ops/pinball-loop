@@ -7,7 +7,8 @@
 		"TODO(design): swarm is the overflow swarm stand-in: drops refused at sim.max_balls join one cluster drawn at (x, y). Placement and look are placeholders; whether it pays, moves, collides, drains back into the sim or merges, and its budgets, are undecided.",
 		"TODO(design): fusion is the ball-to-ball fusion stand-in, off by default. When enabled, two live balls that touch (under sim.ball_collisions) become one: the lower-index ball stays and moves to lerp(first, second, blend) in position and velocity (0.5 = midpoint, averaged velocity; 0 = keep first). Which balls fuse, what the result becomes (size, value, payout), recipes and fusion caps are undecided.",
 		"TODO(design): split is the ball-to-ball split stand-in, off by default. When enabled, a live ball that bounces off a static circle (peg or divider) splits in two at the contact point: both keep its velocity, the original pushed kick px/s left and the new ball kick px/s right. Each ball splits at most once (both halves count as split), so nothing cascades. A split that would pass sim.max_balls is refused: the original is untouched and overflow/swarm do not change. Real triggers (doubling pegs), chain reactions, what the halves become (size, value, payout), split caps, and split together with fusion are undecided.",
-		"TODO(design): magnetism is the ball-to-ball magnetism stand-in, off by default. When enabled, every pair of live sim balls closer than range px (center to center) pulls toward each other at strength px/s^2 each, flat inside range and zero outside: velocity only, on top of gravity, damping and bounce. It never spawns, fuses or splits balls, and the overflow swarm (outside the sim) is not pulled. Range, strength, falloff, which balls are magnetic, polarities, and magnetism together with fusion or split are undecided."
+		"TODO(design): magnetism is the ball-to-ball magnetism stand-in, off by default. When enabled, every pair of live sim balls closer than range px (center to center) pulls toward each other at strength px/s^2 each, flat inside range and zero outside: velocity only, on top of gravity, damping and bounce. It never spawns, fuses or splits balls, and the overflow swarm (outside the sim) is not pulled. Range, strength, falloff, which balls are magnetic, polarities, and magnetism together with fusion or split are undecided.",
+		"TODO(design): type_reactions is the ball-to-ball type-reaction stand-in, off by default. Every live sim ball carries a placeholder int type; lever drops all get default_type, so usual play never mixes types. When enabled, two live balls that touch (under sim.ball_collisions) and whose types differ are both removed (consumed: no landing, no payout, no spawn; overflow/swarm unchanged); same-type pairs bounce as usual. The overflow swarm is not typed. The type chart, which types react, what a reaction becomes (explode, transmute, leftover ball, payout), caps, visuals, and type reactions together with fusion, split or magnetism are undecided."
 	],
 	"seed": 1,
 	"sim": {
@@ -29,6 +30,7 @@
 	"fusion": { "enabled": false, "blend": 0.5 },
 	"split": { "enabled": false, "kick": 30.0 },
 	"magnetism": { "enabled": false, "range": 24.0, "strength": 200.0 },
+	"type_reactions": { "enabled": false, "default_type": 0 },
 	"box": { "left": 10.0, "right": 310.0, "top": 8.0 },
 	"pegs": { "radius": 2.5, "rows": 13, "top": 56.0, "row_gap": 20.0 },
 	"holes": { "count": 10, "top": 300.0, "floor": 348.0, "divider_radius": 1.5 },

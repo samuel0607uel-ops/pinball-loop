@@ -8,6 +8,8 @@ extends BallSim
 ##   with cfg.fusion.enabled (stand-in, off in data) touching balls fuse into one instead of bouncing
 ## - with cfg.split.enabled (stand-in, off in data) a ball's first static-circle bounce splits it in two
 ## - with cfg.magnetism.enabled (stand-in, off in data) live balls within range pull on each other
+## - every ball carries a placeholder type; with cfg.type_reactions.enabled (stand-in, off in data)
+##   two touching balls of different types consume each other instead of bouncing
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -17,6 +19,8 @@ var static_bounces: int = 0
 var fusions: int = 0
 ## Ball-to-ball splits (data/machine.json "split" stand-in): each one added one live ball.
 var splits: int = 0
+## Ball-to-ball type reactions (data/machine.json "type_reactions" stand-in): each one removed two live balls.
+var reactions: int = 0
 
 var _pos := PackedVector2Array()
 var _vel := PackedVector2Array()
@@ -45,6 +49,9 @@ var _was_split := PackedByteArray()  # per ball, kept in step with _pos: 1 = alr
 var _magnet: bool
 var _magnet_range: float
 var _magnet_strength: float
+var _react: bool
+var _default_type: int
+var _type := PackedInt32Array()  # per ball, kept in step with _pos: placeholder type
 
 var _min_x: float  # box walls, already pulled in by the ball radius
 var _max_x: float
@@ -96,6 +103,11 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	_magnet = cfg.magnetism.enabled
 	_magnet_range = cfg.magnetism.range
 	_magnet_strength = cfg.magnetism.strength
+	# TODO(design): ball-to-ball type-reaction stand-in (off in data). The real type chart, which types react,
+	# what a reaction becomes (explode, transmute, leftover ball, payout), caps, visuals, and type reactions
+	# together with fusion, split or magnetism are undecided. Placeholder rule: different types consume each other.
+	_react = cfg.type_reactions.enabled
+	_default_type = cfg.type_reactions.default_type
 	_rng.seed = int(cfg.seed)
 
 	_min_x = float(box.left) + _r
@@ -134,12 +146,14 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	_cell_start[buckets.size()] = _cell_items.size()
 
 
-func spawn(pos: Vector2, vel: Vector2) -> bool:
+## type: placeholder ball type; below 0 = cfg.type_reactions.default_type (every lever drop).
+func spawn(pos: Vector2, vel: Vector2, type: int = -1) -> bool:
 	if _pos.size() >= _max_balls:
 		return false
 	_pos.append(pos)
 	_vel.append(vel)
 	_was_split.append(0)
+	_type.append(_default_type if type < 0 else type)
 	return true
 
 
@@ -153,6 +167,11 @@ func positions() -> PackedVector2Array:
 
 func velocities() -> PackedVector2Array:
 	return _vel
+
+
+## Live ball placeholder types, in step with positions(). Read-only use (tests).
+func types() -> PackedInt32Array:
+	return _type
 
 
 func take_landed() -> PackedInt32Array:
@@ -171,6 +190,7 @@ func step(dt: float) -> void:
 	var gh1: int = _gh - 1
 	var born_p := PackedVector2Array()  # split stand-in: new balls join after the pass, so none moves twice
 	var born_v := PackedVector2Array()
+	var born_t := PackedInt32Array()  # a split half keeps its parent's type
 	if _magnet:
 		_magnetize(dt)
 	var i: int = 0
@@ -234,9 +254,11 @@ func step(dt: float) -> void:
 			_pos[i] = _pos[last]
 			_vel[i] = _vel[last]
 			_was_split[i] = _was_split[last]
+			_type[i] = _type[last]
 			_pos.resize(last)
 			_vel.resize(last)
 			_was_split.resize(last)
+			_type.resize(last)
 			continue
 		# Split stand-in: a live ball that just bounced, never split before, with room under the cap.
 		# At the cap the split is refused and the ball goes on untouched (it may split at a later bounce).
@@ -244,6 +266,7 @@ func step(dt: float) -> void:
 			var kick := Vector2(_kick, 0.0)
 			born_p.append(p)
 			born_v.append(v + kick)
+			born_t.append(_type[i])
 			v -= kick
 			_was_split[i] = 1
 		_pos[i] = p
@@ -252,6 +275,7 @@ func step(dt: float) -> void:
 	if not born_p.is_empty():
 		_pos.append_array(born_p)
 		_vel.append_array(born_v)
+		_type.append_array(born_t)
 		for _k: int in born_p.size():
 			_was_split.append(1)
 		splits += born_p.size()
@@ -272,11 +296,13 @@ func _collide_balls() -> void:
 	var d_min2: float = d_min * d_min
 	var half_e: float = (1.0 + _ball_bounce) * 0.5
 	var fused: int = 0
-	if _fuse:
+	var reacted: int = 0
+	var kill: bool = _fuse or _react
+	if kill:
 		_dead.resize(n)
 		_dead.fill(0)
 	for i: int in n:
-		if _fuse and _dead[i] != 0:
+		if kill and _dead[i] != 0:
 			continue
 		var p: Vector2 = _pos[i]
 		var cx: int = clampi(int(p.x * inv), 0, gw1)
@@ -294,6 +320,13 @@ func _collide_balls() -> void:
 								_vel[i] = _vel[i].lerp(_vel[j], _blend)
 								_dead[j] = 1
 								fused += 1
+						elif d2 < d_min2 and _react and (_type[i] != _type[j] or _dead[i] != 0 or _dead[j] != 0):
+							# Type-reaction stand-in: a different-type pair is consumed; a ball already
+							# consumed this pass touches nothing more. TODO(design): what it becomes.
+							if _dead[i] == 0 and _dead[j] == 0:
+								_dead[i] = 1
+								_dead[j] = 1
+								reacted += 1
 						elif d2 < d_min2 and d2 > 0.0:
 							var dist: float = sqrt(d2)
 							var nrm: Vector2 = d / dist
@@ -307,18 +340,21 @@ func _collide_balls() -> void:
 								_vel[j] -= imp
 					j = _next[j]
 		_pos[i] = p
-	if fused == 0:
+	if fused == 0 and reacted == 0:
 		return
 	fusions += fused
+	reactions += reacted
 	for k: int in range(n - 1, -1, -1):  # back to front, so the swapped-in last ball is always live
 		if _dead[k] != 0:
 			var last: int = _pos.size() - 1
 			_pos[k] = _pos[last]
 			_vel[k] = _vel[last]
 			_was_split[k] = _was_split[last]
+			_type[k] = _type[last]
 			_pos.resize(last)
 			_vel.resize(last)
 			_was_split.resize(last)
+			_type.resize(last)
 
 
 ## Magnetism stand-in: every pair of live balls closer than range (center to center) gets strength px/s^2
