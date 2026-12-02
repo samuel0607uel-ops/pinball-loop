@@ -6,6 +6,7 @@ var _fails: PackedStringArray = []
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await process_frame

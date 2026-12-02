@@ -11,6 +11,7 @@ var _rewards: Array = (JSON.parse_string(FileAccess.get_file_as_string("res://da
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	var m: DropMachine = await _machine()
 	var s: Dictionary = m.cfg.sim
 	var r: float = s.ball_radius

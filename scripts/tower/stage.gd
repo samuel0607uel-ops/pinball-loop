@@ -9,7 +9,7 @@ extends RefCounted
 ## runs the same five waves; there is no roster of unique stages.
 ## TODO(design): real unlock rule. Stand-in: a stage is reached once the post-boss loop gets to it.
 ## TODO(design): how many stages exist. No cap for now; the counter is open-ended.
-## TODO(design): persist reached stages in the save / meta-progression slice. Session-only here.
+## The current and highest reached stage (and the wave stand-in) persist in the save (Main.save_game / restore).
 
 const CONFIG := "res://data/stage.json"
 
@@ -25,7 +25,7 @@ var wave: int = 1
 var cleared: bool = false
 ## Current stage (1-based). Every stage runs the same five waves.
 var number: int = 1
-## Highest stage reached this session. Jumping back to an earlier stage never lowers it.
+## Highest stage reached (kept by the save). Jumping back to an earlier stage never lowers it.
 var reached: int = 1
 var _timer: float = 0.0
 
@@ -81,3 +81,14 @@ func select_stage(n: int) -> bool:
 	cleared = false
 	_timer = 0.0
 	return true
+
+
+## Puts back a saved position at the start of wave `w` (timer 0), or the stage-clear beat if
+## `c`. Values from the save file are clamped into range.
+## TODO(design): real mid-wave resume (partial timer, balls in flight, exact resume point).
+func restore(n: int, r: int, w: int, c: bool) -> void:
+	reached = maxi(r, 1)
+	number = clampi(n, 1, reached)
+	wave = clampi(w, 1, waves.size())
+	cleared = c
+	_timer = 0.0

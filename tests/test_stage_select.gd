@@ -7,6 +7,7 @@ var _fails: PackedStringArray = []
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	# A fresh session: stage 1, and only stage 1 is selectable.
 	var s := Stage.new()
 	var wave_seconds: float = s.wave_seconds
@@ -110,7 +111,7 @@ func _initialize() -> void:
 
 	# Auto-climb and the tower's climb tunable are untouched.
 	_check(auto.on == auto_on and auto.rate == auto_rate and t.cfg.climb_speed == climb_speed, "stage select changed auto-climb or climb_speed")
-	print("  stage select: session-only, reached %d this test; no cap (placeholder unlock rule)" % t.stage.reached)
+	print("  stage select: reached %d this test (persisted by the save); no cap (placeholder unlock rule)" % t.stage.reached)
 	main.free()
 
 	print("stage select tests: ", "PASS" if _fails.is_empty() else "FAIL (%d)" % _fails.size())

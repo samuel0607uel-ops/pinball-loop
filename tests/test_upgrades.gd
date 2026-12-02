@@ -10,6 +10,7 @@ var _rewards: Array = (JSON.parse_string(FileAccess.get_file_as_string("res://da
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	# Session spend API: refuses what it can't afford (coins unchanged), deducts what it can.
 	var s := Session.new()
 	s.coins = 5

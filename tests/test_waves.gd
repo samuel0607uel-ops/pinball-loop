@@ -9,6 +9,7 @@ var _fails: PackedStringArray = []
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	# The data holds exactly the locked order, and every wave type has a readout label.
 	var s := Stage.new()
 	_check(s.waves == ORDER, "stage.json waves are %s, expected %s" % [s.waves, ORDER])

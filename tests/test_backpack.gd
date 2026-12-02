@@ -6,6 +6,7 @@ var _fails: PackedStringArray = []
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	# In Main: the backpack fills the slot under the tower down to the bottom, its grid and tray fit
 	# inside its frame, and the coin label (drawn over it) sits above the grid, not covered.
 	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()

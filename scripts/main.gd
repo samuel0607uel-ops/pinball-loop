@@ -3,7 +3,10 @@ extends Control
 ## and hands it to the machine, so the right-side counter and DropMachine.coins are one total.
 ## The coin strip also holds one placeholder buy button per machine upgrade (data/upgrades.json).
 ## The Auto toggle (top right of the tower slot, over the right wall) drives the session's AutoClimb.
-## Under it, a compact stage select (< STAGE N >) jumps the tower's Stage among stages reached this session.
+## Under it, a compact stage select (< STAGE N >) jumps the tower's Stage among reached stages.
+## Persistent save: _ready auto-loads the one local save (SaveGame) so play continues; save_game()
+## writes it every AUTOSAVE_SECONDS and when Main leaves the tree (a normal close).
+## TODO(design): no title / continue / new-game screen yet; launch always continues the save.
 
 const BUTTON_COLOR := Color(0.3, 0.22, 0.1)  # backpack's GOLD_DARK
 const BUTTON_HOVER := Color(0.45, 0.34, 0.15)
@@ -11,11 +14,14 @@ const BUTTON_OFF := Color(0.14, 0.13, 0.15)
 const AUTO_ON := Color(0.66, 0.5, 0.22)  # tower's GOLD
 const AUTO_ON_TEXT := Color(0.05, 0.05, 0.07)  # tower's MORTAR
 const LABEL_BG := Color(0.05, 0.05, 0.07, 0.8)  # tower's wave readout backing
+## TODO(design): exact autosave triggers. Stand-in: every few seconds of play, plus on exit.
+const AUTOSAVE_SECONDS := 5.0
 
 var session: Session = Session.new()
 var auto_climb: AutoClimb = AutoClimb.new()
 ## Upgrade id -> its buy button.
 var upgrade_buttons: Dictionary[String, Button] = {}
+var _autosave_left: float = AUTOSAVE_SECONDS
 
 @onready var _coins_label: Label = $Coins  # TODO(design): final counter placement/style in the right column
 @onready var stage: Stage = ($Tower/SubViewport/TowerLoop as TowerLoop).stage
@@ -23,6 +29,8 @@ var upgrade_buttons: Dictionary[String, Button] = {}
 @onready var _stage_label: Label = $StageSelect/Label
 @onready var _stage_prev: Button = $StageSelect/Prev
 @onready var _stage_next: Button = $StageSelect/Next
+@onready var _auto_button: Button = $AutoClimb
+@onready var _backpack: Backpack = $Backpack
 
 
 func _ready() -> void:
@@ -44,7 +52,7 @@ func _ready() -> void:
 	_show_coins(session.coins)
 
 	# Auto toggle: focus_mode is none in the scene, so Space/Down stay on the lever.
-	var auto: Button = $AutoClimb
+	var auto: Button = _auto_button
 	auto.button_pressed = auto_climb.on
 	auto.add_theme_stylebox_override(&"normal", _box(BUTTON_COLOR))
 	auto.add_theme_stylebox_override(&"hover", _box(BUTTON_HOVER))
@@ -64,11 +72,71 @@ func _ready() -> void:
 	_stage_prev.pressed.connect(func() -> void: select_stage(stage.number - 1))
 	_stage_next.pressed.connect(func() -> void: select_stage(stage.number + 1))
 	_show_stage()
+	load_game()
 
 
 func _process(delta: float) -> void:
 	auto_climb.tick(delta)
 	_show_stage()  # the wave timer can move the stage on any frame
+	_autosave_left -= delta
+	if _autosave_left <= 0.0:
+		save_game()
+
+
+func _exit_tree() -> void:
+	save_game()
+
+
+## Writes the persist set: stage position, coins, upgrade levels, placed backpack items, and
+## auto-climb on/progress. Not machine physics, climb tunables, or drag / tray state.
+func save_game() -> void:
+	_autosave_left = AUTOSAVE_SECONDS
+	var items: Array[Dictionary] = []
+	for it: Backpack.Item in _backpack.items:
+		var cells: Array = it.cells.map(func(c: Vector2i) -> Array: return [c.x, c.y])
+		items.append({shape = it.shape, cells = cells, at = [it.at.x, it.at.y]})
+	SaveGame.write({
+		stage = stage.number, reached = stage.reached, wave = stage.wave, cleared = stage.cleared,
+		coins = session.coins,
+		upgrades = session.upgrades.levels,
+		backpack = items,
+		auto_on = auto_climb.on, auto_progress = auto_climb.progress,
+	})
+
+
+## Applies the save (if there is one) to the live session, stage, backpack and auto-climb, and
+## refreshes their UI. False, and nothing changes, if there's no save.
+func load_game() -> bool:
+	var d: Dictionary = SaveGame.read()
+	if d.is_empty():
+		return false
+	stage.restore(int(d.get("stage", 1)), int(d.get("reached", 1)), int(d.get("wave", 1)), bool(d.get("cleared", false)))
+
+	var ups: Upgrades = session.upgrades
+	ups.levels.clear()
+	var levels: Dictionary = d.get("upgrades", {})
+	for id: String in levels:
+		if ups.defs.has(id):  # skip upgrades the data no longer has
+			ups.levels[id] = clampi(int(levels[id]), 0, int(ups.defs[id].max_level))
+	session.coins = maxi(int(d.get("coins", 0)), 0)  # also refreshes the coin strip
+
+	_backpack.items.clear()
+	for item: Dictionary in d.get("backpack", []):
+		if not _backpack.cfg.shapes.has(item.get("shape")):
+			continue
+		var cells: Array[Vector2i] = []
+		for c: Array in item.cells:
+			cells.append(Vector2i(int(c[0]), int(c[1])))
+		_backpack.place(item.shape, Vector2i(int(item.at[0]), int(item.at[1])), cells)
+	_backpack.queue_redraw()
+
+	# Same toggle and number as when saved. TODO(design): between-session AFK / offline auto-climb
+	# would add progress for the time the game was closed here. None for now.
+	auto_climb.on = bool(d.get("auto_on", auto_climb.on))
+	auto_climb.progress = float(d.get("auto_progress", 0.0))
+	_auto_button.set_pressed_no_signal(auto_climb.on)
+	_show_stage()
+	return true
 
 
 ## What the stage buttons do; the Stage refuses unreached stages.

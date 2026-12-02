@@ -7,6 +7,7 @@ var _fails: PackedStringArray = []
 
 
 func _initialize() -> void:
+	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/auto_climb.json"))
 	var start_on: bool = data.start_on
 
