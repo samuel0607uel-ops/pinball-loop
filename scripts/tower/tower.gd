@@ -1,16 +1,20 @@
 class_name TowerLoop
 extends Node2D
-## Tower loop window (top right, 320x90). A cloaked climber goes up a chain in a stone shaft;
+## Tower loop window (top right, 320x108). A cloaked climber goes up a chain in a stone shaft;
 ## the climber stays put and the shaft scrolls down, repeating every loop_length px.
-## Placeholder art, all drawn in one _draw. Motion numbers come from data/tower.json.
+## Placeholder art, all drawn in one _draw, including the 3 px gold frame. SIZE must match
+## the Tower SubViewport in main.tscn. Motion numbers come from data/tower.json.
 ## TODO(design): real climber/shaft art, what the climb is measured in (floors? stages?).
+## Two-state dwell/climb motion is parked in refs/parked-tower-dwell-climb/ until real levels and combat exist.
 
 const CONFIG := "res://data/tower.json"
-const SIZE := Vector2(320, 90)
+const SIZE := Vector2(320, 108)
+const FRAME := 3.0  # gold frame thickness, px
+const EMBER_HEIGHT := 30.0  # bottom glow, px
 const BRICK := Vector2(16, 8)
 const SHAFT_LEFT := 104.0
 const SHAFT_RIGHT := 216.0
-const CLIMBER := Vector2(160, 54)  # climber's waist, fixed in the window
+const CLIMBER := Vector2(160, 65)  # climber's waist, fixed in the taller window
 
 const MORTAR := Color(0.05, 0.05, 0.07)
 const WALL_BRICK := Color(0.2, 0.19, 0.22)
@@ -76,11 +80,15 @@ func _draw() -> void:
 	_draw_climber()
 
 	# Ember glow rising from below, then the frame.
-	draw_polygon(PackedVector2Array([Vector2(0, 60), Vector2(SIZE.x, 60), SIZE, Vector2(0, SIZE.y)]),
+	var glow: float = SIZE.y - EMBER_HEIGHT
+	draw_polygon(PackedVector2Array([Vector2(0, glow), Vector2(SIZE.x, glow), SIZE, Vector2(0, SIZE.y)]),
 			PackedColorArray([Color(EMBER, 0.0), Color(EMBER, 0.0), Color(EMBER, 0.3), Color(EMBER, 0.3)]))
-	for r: Rect2 in [Rect2(0, 0, SIZE.x, 2), Rect2(0, SIZE.y - 2, SIZE.x, 2), Rect2(0, 0, 2, SIZE.y), Rect2(SIZE.x - 2, 0, 2, SIZE.y)]:
+	for r: Rect2 in [Rect2(0, 0, SIZE.x, FRAME), Rect2(0, SIZE.y - FRAME, SIZE.x, FRAME),
+			Rect2(0, 0, FRAME, SIZE.y), Rect2(SIZE.x - FRAME, 0, FRAME, SIZE.y)]:
 		draw_rect(r, GOLD)
-	draw_rect(Rect2(2, 2, SIZE.x - 4, SIZE.y - 4), GOLD_DARK, false, 1.0)
+	# 1 px stroke just inside the frame. Strokes are centered on the rect edge, hence the +0.5:
+	# it lands on pixel FRAME on every side instead of eating the gold on the left/top.
+	draw_rect(Rect2(FRAME + 0.5, FRAME + 0.5, SIZE.x - 2 * FRAME - 1, SIZE.y - 2 * FRAME - 1), GOLD_DARK, false, 1.0)
 
 
 ## One loop_length stretch of shaft starting at y = top: brick rows, an arch, a moss patch.

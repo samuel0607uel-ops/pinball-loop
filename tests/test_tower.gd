@@ -10,12 +10,19 @@ func _initialize() -> void:
 	root.add_child(main)
 	await process_frame
 
-	# The window sits in the top-right 320x90 slot as its own SubViewport.
+	# The window sits in the top-right 320x108 slot as its own SubViewport, drawn at that size,
+	# with the backpack flush under it and the coin label below it (not covered).
 	var box: SubViewportContainer = main.get_node("Tower")
 	var view: SubViewport = box.get_node("SubViewport")
 	var t: TowerLoop = view.get_node("TowerLoop")
-	_check(box.get_global_rect() == Rect2(320, 0, 320, 90), "tower window at %s, expected the 320x90 slot at (320, 0)" % box.get_global_rect())
-	_check(view.size == Vector2i(320, 90), "tower viewport is %s, expected 320x90" % view.size)
+	var rect: Rect2 = box.get_global_rect()
+	_check(rect == Rect2(320, 0, 320, 108), "tower window at %s, expected the 320x108 slot at (320, 0)" % rect)
+	_check(view.size == Vector2i(320, 108), "tower viewport is %s, expected 320x108" % view.size)
+	_check(Vector2(view.size) == TowerLoop.SIZE, "TowerLoop.SIZE %s doesn't match its viewport %s" % [TowerLoop.SIZE, view.size])
+	var backpack: Rect2 = (main.get_node("Backpack") as Control).get_global_rect()
+	var coins: Rect2 = (main.get_node("Coins") as Control).get_global_rect()
+	_check(backpack.position.y == rect.end.y, "backpack starts at y %s, tower ends at %s" % [backpack.position.y, rect.end.y])
+	_check(coins.position.y >= rect.end.y, "coin label at %s is under the tower (ends at y %s)" % [coins, rect.end.y])
 
 	# It climbs on its own: a few real frames (which also run _draw) move it up.
 	for _i: int in 5:

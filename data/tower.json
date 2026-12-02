@@ -1,6 +1,6 @@
 {
 	"_notes": [
-		"Tower loop window tunables. Units: px, px/s. Coordinates are the 320x90 tower panel.",
+		"Tower loop window tunables. Units: px, px/s. Coordinates are the 320x108 tower panel.",
 		"TODO(design): placeholder climb motion, not final. Speed will later come from gear/backpack stats.",
 		"loop_length is one repeating stretch of shaft (one arch); keep it a multiple of 16 so the brick rows tile."
 	],
