@@ -4,7 +4,8 @@
 		"TODO(design): every number below is a first-pass placeholder (peg physics constants, rest-on-peg, ball-ball collisions, ball cap, injector feel). Tune by playtest.",
 		"Pegs sit on the hole grid: even rows over the dividers, odd rows over the hole centers.",
 		"No tunneling while sim.max_speed / 240 < sim.ball_radius + the smallest circle radius (tests assert it).",
-		"TODO(design): swarm is the overflow swarm stand-in: drops refused at sim.max_balls join one cluster drawn at (x, y). Placement and look are placeholders; whether it pays, moves, collides, drains back into the sim or merges, and its budgets, are undecided.",
+		"TODO(design): swarm is the overflow swarm stand-in: drops refused at sim.max_balls join one cluster drawn at (x, y). Placement and look are placeholders; whether it pays, moves, collides or merges, and its budgets, are undecided.",
+		"TODO(design): swarm.drain is the overflow-swarm drain stand-in, off by default. When on, after each tick takes landings, one held swarm ball (at most one per tick) re-enters the live sim at the cluster (x, y), moving down at injector.min_speed (a zero-charge pull), if the sim is under sim.max_balls; swarm drops by one, overflow (lifetime refusals) does not. It is an ordinary live ball (default type). The real drain rate, re-entry spot and speed, and drain together with fusion, split, magnetism or type reactions are undecided.",
 		"TODO(design): fusion is the ball-to-ball fusion stand-in, off by default. When enabled, two live balls that touch (under sim.ball_collisions) become one: the lower-index ball stays and moves to lerp(first, second, blend) in position and velocity (0.5 = midpoint, averaged velocity; 0 = keep first). Which balls fuse, what the result becomes (size, value, payout), recipes and fusion caps are undecided.",
 		"TODO(design): split is the ball-to-ball split stand-in, off by default. When enabled, a live ball that bounces off a static circle (peg or divider) splits in two at the contact point: both keep its velocity, the original pushed kick px/s left and the new ball kick px/s right. Each ball splits at most once (both halves count as split), so nothing cascades. A split that would pass sim.max_balls is refused: the original is untouched and overflow/swarm do not change. Real triggers (doubling pegs), chain reactions, what the halves become (size, value, payout), split caps, and split together with fusion are undecided.",
 		"TODO(design): magnetism is the ball-to-ball magnetism stand-in, off by default. When enabled, every pair of live sim balls closer than range px (center to center) pulls toward each other at strength px/s^2 each, flat inside range and zero outside: velocity only, on top of gravity, damping and bounce. It never spawns, fuses or splits balls, and the overflow swarm (outside the sim) is not pulled. Range, strength, falloff, which balls are magnetic, polarities, and magnetism together with fusion or split are undecided.",
@@ -26,7 +27,7 @@
 		"rest_on_peg": false,
 		"unstick_speed": 60.0
 	},
-	"swarm": { "x": 120.0, "y": 22.0 },
+	"swarm": { "x": 120.0, "y": 22.0, "drain": false },
 	"fusion": { "enabled": false, "blend": 0.5 },
 	"split": { "enabled": false, "kick": 30.0 },
 	"magnetism": { "enabled": false, "range": 24.0, "strength": 200.0 },
