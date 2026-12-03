@@ -105,7 +105,7 @@ func _initialize() -> void:
 	m.free()
 
 	# Cap: the live count and capacity never pass max_balls; a drop at the cap is refused into overflow/swarm as before,
-	# also after landings freed pooled slots.
+	# also after landings (and the funnel's always-on release of the pile) freed pooled slots.
 	m = await _machine(TEST_CAP)
 	sim = m.sim as GDBallSim
 	for i: int in TEST_CAP + HELD:
@@ -118,8 +118,8 @@ func _initialize() -> void:
 		m.tick()
 	for i: int in TEST_CAP + 1:
 		m.drop(0.5)
-	_check(m.sim.count() == TEST_CAP and sim.capacity() == TEST_CAP and m.overflow == HELD + 1 and m.swarm == HELD + 1
-			and _sum(m.hole_hits) == TEST_CAP and m.swarm_at == HOME,
+	_check(m.sim.count() == TEST_CAP and sim.capacity() == TEST_CAP and m.overflow == HELD + 1 and m.swarm == 1
+			and _sum(m.hole_hits) == TEST_CAP + HELD and m.swarm_at == HOME,
 			"cap refill: %d live, capacity %d, overflow %d, swarm %d" % [m.sim.count(), sim.capacity(), m.overflow, m.swarm])
 	m.free()
 

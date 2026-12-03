@@ -81,14 +81,15 @@ func _initialize() -> void:
 	off.free()
 	on.free()
 
-	# Small cap, held swarm, off and on: drain, pay, move and collide still do nothing under their data defaults.
+	# Small cap, held swarm, off and on: pay, move and collide still do nothing under their data defaults; the funnel
+	# releases every waiting ball (always on).
 	for p: bool in [false, true]:
 		bad.clear()
 		var m: DropMachine = await _held_machine(p, bad)
 		for t: int in HZ * 5:
 			bad.append_array(_tick_checked(m, t))
 		await _draw_frame([m])
-		_check(bad.is_empty() and m.swarm == HELD and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME
+		_check(bad.is_empty() and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME
 				and (m.ball_batch != null) == p,
 				"particles %s, held swarm: swarm %d, overflow %d, %d live, at %s, batch %s; %s"
 				% [p, m.swarm, m.overflow, m.sim.count(), m.swarm_at, m.ball_batch, ", ".join(bad.slice(0, 3))])
@@ -229,7 +230,7 @@ func _held_machine(particles: bool, bad: PackedStringArray) -> DropMachine:
 			bad.append_array(_batch_bad(m, "held tick %d" % t))
 		bad.append_array(_tick_checked(m, t))
 		t += 1
-	_check(m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP, "particles %s: %d live after %d ticks" % [particles, m.sim.count(), t])
+	_check(m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP + HELD, "particles %s: %d live after %d ticks" % [particles, m.sim.count(), t])
 	return m
 
 
@@ -285,8 +286,8 @@ func _state(m: DropMachine) -> Array:
 			sim.static_bounces, sim.fusions, sim.splits, sim.reactions]
 
 
-## One tick, then check: coins grew by exactly this tick's landing payouts; swarm, overflow and the cluster did not
-## move; the live sim only shrank by landings and stays under the cap.
+## One tick, then check: coins grew by exactly this tick's landing payouts; overflow and the funnel did not move; the
+## pile only shrank by the funnel's release, the live sim only by landings, and it stays under the cap.
 func _tick_checked(m: DropMachine, t: int) -> PackedStringArray:
 	var hits := m.hole_hits.duplicate()
 	var c0: int = m.coins
@@ -297,7 +298,10 @@ func _tick_checked(m: DropMachine, t: int) -> PackedStringArray:
 	var gone: int = _sum(m.hole_hits) + m.recycled - gone0
 	var want: int = _landing_pay(m, hits)
 	var now: Array = [m.swarm, m.overflow, m.swarm_at]
-	if m.coins - c0 != want or now != held or m.sim.count() != n0 - gone or m.sim.count() > int(m.cfg.sim.max_balls):
+	# Funnel release (always on): one waiting ball drops in iff the pile held one and landings left room.
+	var out: int = 1 if held[0] > 0 and n0 - gone < int(m.cfg.sim.max_balls) else 0
+	held[0] -= out
+	if m.coins - c0 != want or now != held or m.sim.count() != n0 - gone + out or m.sim.count() > int(m.cfg.sim.max_balls):
 		return PackedStringArray(["tick %d: coins +%d (want +%d), swarm/overflow/at %s -> %s, live %d -> %d (%d gone)"
 				% [t, m.coins - c0, want, held, now, n0, m.sim.count(), gone]])
 	return PackedStringArray()

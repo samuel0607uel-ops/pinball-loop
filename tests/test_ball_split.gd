@@ -99,7 +99,7 @@ func _initialize() -> void:
 	m.free()
 
 	# On, small in-memory cap: drops below it spawn live balls; refused drops (and only those) join the
-	# swarm, which never drains; splits never touch overflow or the swarm; live balls never pass the cap.
+	# funnel pile, which releases at most one ball per tick until empty; splits never touch overflow or the swarm; live balls never pass the cap.
 	m = await _machine(true, TEST_CAP)
 	sim = m.sim as GDBallSim
 	for i: int in TEST_CAP:
@@ -108,7 +108,9 @@ func _initialize() -> void:
 	var refused: int = 0
 	var worst: int = 0
 	var tick_moved: bool = false
-	for t: int in HZ * 20:
+	for t: int in HZ * 300:
+		if t >= HZ * 8 and m.swarm == 0 and m.sim.count() == 0:
+			break
 		if t % 6 == 0 and t < HZ * 8:
 			var before: int = m.swarm
 			if m.drop(float(t % 5) / 4.0):
@@ -118,11 +120,11 @@ func _initialize() -> void:
 				refused += 1
 		var held: Vector2i = Vector2i(m.swarm, m.overflow)
 		m.tick()
-		tick_moved = tick_moved or Vector2i(m.swarm, m.overflow) != held
+		tick_moved = tick_moved or m.overflow != held.y or held.x - m.swarm not in [0, 1]
 		worst = maxi(worst, m.sim.count())
-	_check(worst <= TEST_CAP and not tick_moved, "small cap %d: peak %d live, a tick changed swarm/overflow %s" % [TEST_CAP, worst, tick_moved])
-	_check(refused > 0 and m.swarm == refused and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
-	_check(sim.splits > 0 and _sum(m.hole_hits) == spawned + sim.splits and m.sim.count() == 0,
+	_check(worst <= TEST_CAP and not tick_moved, "small cap %d: peak %d live, a tick released badly %s" % [TEST_CAP, worst, tick_moved])
+	_check(refused > 0 and m.swarm == 0 and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
+	_check(sim.splits > 0 and _sum(m.hole_hits) == spawned + refused + sim.splits and m.sim.count() == 0,
 			"%d spawned, %d splits, %d landed, %d live" % [spawned, sim.splits, _sum(m.hole_hits), m.sim.count()])
 	m.free()
 

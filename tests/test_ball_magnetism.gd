@@ -80,8 +80,8 @@ func _initialize() -> void:
 		off.free()
 		m.free()
 
-	# On, cap 1: the swarm (outside the sim) is not pulled and pulls nothing; the one live ball moves exactly
-	# as its magnetism-off twin, and ticks never change swarm or overflow.
+	# On, cap 1: the funnel pile (outside the sim) is not pulled and pulls nothing; the one live ball moves exactly
+	# as its magnetism-off twin, ticks never change overflow, and the waiting ball drops from the funnel in step.
 	var off2: DropMachine = await _machine(false, 1)
 	m = await _machine(true, 1)
 	for x: DropMachine in [off2, m]:
@@ -91,7 +91,7 @@ func _initialize() -> void:
 		off2.tick()
 		m.tick()
 		same = same and m.sim.positions() == off2.sim.positions() and m.sim.velocities() == off2.sim.velocities()
-	_check(same and m.swarm == 1 and m.overflow == 1 and m.swarm_rect() == off2.swarm_rect() and m.hole_hits == off2.hole_hits,
+	_check(same and m.swarm == 0 and off2.swarm == 0 and m.overflow == 1 and m.swarm_rect() == off2.swarm_rect() and m.hole_hits == off2.hole_hits,
 			"swarm pulled: same as off %s, swarm %d, overflow %d" % [same, m.swarm, m.overflow])
 	off2.free()
 	m.free()
@@ -107,7 +107,7 @@ func _initialize() -> void:
 	m.free()
 
 	# On, small in-memory cap: drops below it spawn live balls; refused drops (and only those) join the
-	# swarm, which never drains; live balls never pass the cap.
+	# funnel pile, which releases at most one ball per tick until empty; live balls never pass the cap.
 	m = await _machine(true, TEST_CAP)
 	for i: int in TEST_CAP:
 		_check(m.drop(0.5) and m.sim.count() == i + 1 and m.swarm == 0, "drop %d below the cap: %d live, swarm %d" % [i, m.sim.count(), m.swarm])
@@ -115,7 +115,9 @@ func _initialize() -> void:
 	var refused: int = 0
 	var worst: int = 0
 	var tick_moved: bool = false
-	for t: int in HZ * 20:
+	for t: int in HZ * 300:
+		if t >= HZ * 8 and m.swarm == 0 and m.sim.count() == 0:
+			break
 		if t % 6 == 0 and t < HZ * 8:
 			var before: int = m.swarm
 			if m.drop(float(t % 5) / 4.0):
@@ -125,11 +127,11 @@ func _initialize() -> void:
 				refused += 1
 		var held: Vector2i = Vector2i(m.swarm, m.overflow)
 		m.tick()
-		tick_moved = tick_moved or Vector2i(m.swarm, m.overflow) != held
+		tick_moved = tick_moved or m.overflow != held.y or held.x - m.swarm not in [0, 1]
 		worst = maxi(worst, m.sim.count())
-	_check(worst <= TEST_CAP and not tick_moved, "small cap %d: peak %d live, a tick changed swarm/overflow %s" % [TEST_CAP, worst, tick_moved])
-	_check(refused > 0 and m.swarm == refused and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
-	_check(_sum(m.hole_hits) == spawned and m.sim.count() == 0, "%d spawned, %d landed, %d live" % [spawned, _sum(m.hole_hits), m.sim.count()])
+	_check(worst <= TEST_CAP and not tick_moved, "small cap %d: peak %d live, a tick released badly %s" % [TEST_CAP, worst, tick_moved])
+	_check(refused > 0 and m.swarm == 0 and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
+	_check(_sum(m.hole_hits) == spawned + refused and m.sim.count() == 0, "%d spawned, %d landed, %d live" % [spawned, _sum(m.hole_hits), m.sim.count()])
 	m.free()
 
 	# Backpack glow is still tint only with magnetism on: same drops give the same sim and swarm.

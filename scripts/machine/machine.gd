@@ -26,16 +26,20 @@ var hole_hits := PackedInt32Array()
 var recycled: int = 0
 ## Drops refused because the sim was at its ball cap (lifetime count).
 var overflow: int = 0
-## Overflow swarm stand-in: balls refused at the cap, held in one cluster drawn by the injector
-## (data/machine.json "swarm"). Lives outside the sim, so it never counts against sim.max_balls.
-## Every refused drop joins it; only the drain stand-in (swarm.drain, off in data) takes balls out.
-## The pay stand-in (swarm.pay, off in data) pays coins while it holds; the collide stand-in
-## (swarm.collide, off in data) bounces live balls off it while it holds. Session-only, not saved.
-## TODO(design): real swarm rules: pay amount/rate, move, collide, merge/split; budgets.
+## Overflow funnel pile: balls refused at the cap, waiting in the funnel at the top of the machine (data/machine.json
+## "swarm" home, "funnel"). Lives outside the sim, so it never counts against sim.max_balls. Every refused drop joins
+## it; whenever the sim has a free slot, one waiting ball per tick drops from the funnel mouth (always on). The pay
+## stand-in (swarm.pay, off in data) pays coins while it holds. Session-only, not saved.
+## TODO(design): real pile rules: pay amount/rate, merge/split; budgets.
 var swarm: int = 0
-## Where the swarm cluster draws: starts at the data home (swarm.x, swarm.y); only the move stand-in
-## (swarm.move, off in data) shifts it. Session-only, not saved. Drain still re-enters at the data home.
+## Funnel mouth, where the pile draws and releases: the data home (swarm.x, swarm.y). Nothing moves it.
+## TODO(design): a moving funnel (swarm.move no longer does anything).
 var swarm_at: Vector2
+## Funnel combo streak: balls that left the funnel since the last reset (lever drops under the cap don't count).
+## Session-only, not saved.
+var funnel_streak: int = 0
+## Seconds left of the fade to 1x that starts when a leave empties the funnel; 0 = not fading. Session-only.
+var funnel_fade: float = 0.0
 ## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
 ## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
 var ball_ability: String = ""
@@ -96,40 +100,46 @@ func drop(charge: float) -> bool:
 ## One fixed sim step plus payouts. Public so tests can run the machine faster than real time.
 func tick() -> void:
 	sim.step(_dt)
-	# Overflow-swarm collide stand-in (swarm.collide, off in data): while the swarm holds balls, live balls that
-	# overlap one swarm.collide_radius circle at swarm_at bounce off it like a peg, right after the step. Live balls
-	# only: swarm, overflow, coins and swarm_at are untouched (no absorb, merge, payout or knockback).
-	# TODO(design): real shape, radius, bounce, what else it hits, knockback; collide with move/pay/drain and the rest.
-	# ponytail: GDBallSim-only hook (cast), add it to BallSim when a second sim port needs it.
-	if swarm > 0 and bool(cfg.swarm.collide):
-		(sim as GDBallSim).bounce_off(swarm_at, cfg.swarm.collide_radius)
+	# Funnel combo fade, on machine time: once it runs out the streak resets (even if the pile refilled meanwhile).
+	if funnel_fade > 0.0:
+		funnel_fade = move_toward(funnel_fade, 0.0, _dt)
+		if funnel_fade == 0.0:
+			funnel_streak = 0
 	for hole: int in sim.take_landed():
 		if hole < 0:
 			recycled += 1
 		else:
 			hole_hits[hole] += 1
-			session.coins += session.upgrades.payout(_rewards[hole])
-	# Overflow-swarm drain stand-in (swarm.drain, off in data): once landings free room under the cap, one
-	# held ball per tick re-enters at the cluster as a zero-charge pull. A plain spawn, not drop(): a full sim
-	# just leaves it held (no new overflow), and overflow stays the lifetime refusal count.
-	# TODO(design): real drain rate, re-entry spot and speed; drain with fusion/split/magnetism/type reactions.
-	if swarm > 0 and bool(cfg.swarm.drain) \
-			and sim.spawn(Vector2(cfg.swarm.x, cfg.swarm.y), Vector2(0.0, cfg.injector.min_speed)):
+			session.coins += hole_payout(hole)
+	# Overflow funnel release (always on): whenever the sim has a free slot, one waiting ball per tick drops from the
+	# funnel mouth as a zero-charge pull, default type. A plain spawn, not drop(): a full sim just leaves it waiting
+	# (no new overflow), and overflow stays the lifetime refusal count. Each leave adds to the combo streak; the leave
+	# that empties the funnel starts the fade, any other leave cancels it.
+	# TODO(design): real release rate, spot and speed; release/combo with fusion/split/magnetism/type reactions,
+	# particles or distant collisions; a funnel collide rule (swarm.collide no longer does anything).
+	if swarm > 0 and sim.spawn(swarm_at, Vector2(0.0, cfg.injector.min_speed)):
 		swarm -= 1
-	# Overflow-swarm pay stand-in (swarm.pay, off in data): while the swarm holds balls, each tick adds a raw
-	# swarm.pay_coins (no hole reward, no upgrades). Swarm, overflow and the sim are untouched.
-	# TODO(design): real amount, rate, scaling with how many are held, upgrades; pay together with drain.
+		funnel_streak += 1
+		funnel_fade = float(cfg.funnel.fade_seconds) if swarm == 0 else 0.0
+	# Overflow-swarm pay stand-in (swarm.pay, off in data): while the pile holds balls, each tick adds a raw
+	# swarm.pay_coins (no hole reward, no upgrades, no funnel combo). Pile, overflow and the sim are untouched.
+	# TODO(design): real amount, rate, scaling with how many are held, upgrades; pay together with release.
 	if swarm > 0 and bool(cfg.swarm.pay):
 		session.coins += int(cfg.swarm.pay_coins)
-	# Overflow-swarm move stand-in (swarm.move, off in data): while the swarm holds balls, the drawn cluster
-	# drifts by (vx, vy) px/s, clamped so swarm_rect() stays inside the machine box. Draw position only: swarm,
-	# overflow, coins and the sim are untouched. An empty swarm stops where it is (no reset home).
-	# TODO(design): real speed, path, bounds (wrap/bounce/clamp/steer), empty-swarm reset; move with drain/pay.
-	if swarm > 0 and bool(cfg.swarm.move):
-		var sr: Rect2 = swarm_rect()
-		var lo: Vector2 = swarm_at + Vector2(cfg.box.left, cfg.box.top) - sr.position
-		var hi: Vector2 = swarm_at + Vector2(cfg.box.right, cfg.holes.floor) - sr.end
-		swarm_at = (swarm_at + Vector2(cfg.swarm.vx, cfg.swarm.vy) * _dt).clamp(lo, hi)
+
+
+## Funnel combo multiplier on hole payouts: 1x plus combo_amount per combo_step continuous leaves, capped at
+## combo_cap (2x, locked); while fading, linear from that stepped value down to 1x.
+func funnel_multiplier() -> float:
+	var f: Dictionary = cfg.funnel
+	var stepped: float = minf(float(f.combo_cap), 1.0 + float(f.combo_amount) * floorf(funnel_streak / float(f.combo_step)))
+	return lerpf(1.0, stepped, funnel_fade / float(f.fade_seconds)) if funnel_fade > 0.0 else stepped
+
+
+## What a landing in hole k pays right now: the upgraded hole reward times the funnel combo, rounded to the
+## nearest coin (roundi: halves away from zero). TODO(design): other pit types (health slots) on the same multiplier.
+func hole_payout(k: int) -> int:
+	return roundi(session.upgrades.payout(_rewards[k]) * funnel_multiplier())
 
 
 func _draw() -> void:
@@ -156,11 +166,24 @@ func _draw() -> void:
 	draw_line(pivot, knob, PEG_COLOR, 2.0)
 	draw_circle(knob, 3.0, BALL_COLOR.lerp(Color.ORANGE_RED, _charge))
 
-	# Hole payouts under each hole (with bought upgrades).
+	# Hole payouts under each hole: what a landing pays now (bought upgrades, funnel combo).
 	var w: float = (right - left) / int(holes.count)
 	for k: int in _rewards.size():
-		draw_string(ThemeDB.fallback_font, Vector2(left + k * w, floor_y + 12.0), str(session.upgrades.payout(_rewards[k])),
+		draw_string(ThemeDB.fallback_font, Vector2(left + k * w, floor_y + 12.0), str(hole_payout(k)),
 				HORIZONTAL_ALIGNMENT_CENTER, w, 8, TEXT_COLOR)
+
+	# Overflow funnel: a placeholder V at the top (left of the injector) and, to its left (clear of the release
+	# path under the mouth), how many balls are still waiting (0 when empty) over the combo multiplier while it is
+	# above 1x. TODO(design): real funnel art, count and combo look.
+	var sr: Rect2 = swarm_rect()
+	draw_line(swarm_at + Vector2(-12, -12), swarm_at + Vector2(-6, 0), WALL_COLOR, 2.0)
+	draw_line(swarm_at + Vector2(12, -12), swarm_at + Vector2(6, 0), WALL_COLOR, 2.0)
+	draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, swarm_at.y - 4.0), str(swarm),
+			HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 8, TEXT_COLOR)
+	var mult: float = funnel_multiplier()
+	if mult > 1.0:
+		draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, swarm_at.y + 5.0), "x%.2f" % mult,
+				HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 8, ABILITY_COLOR)
 
 	var r: float = cfg.sim.ball_radius
 	var color: Color = ball_color()
@@ -172,23 +195,11 @@ func _draw() -> void:
 		for p: Vector2 in sim.positions():
 			draw_circle(p, r, color)
 
-	# Overflow swarm stand-in: up to 7 hex-packed dim balls, and how many it holds under them.
-	# TODO(design): placement and look.
-	if swarm > 0:
-		for k: int in mini(swarm, 7):
-			var off: Vector2 = Vector2.ZERO if k == 0 else Vector2.from_angle(k * TAU / 6.0) * 2.0 * r
-			draw_circle(swarm_at + off, r, color.darkened(0.4))
-		var sr: Rect2 = swarm_rect()
-		draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, sr.end.y - 2.0), "+%d" % swarm,
-				HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 8, TEXT_COLOR)
 
-
-## Where the swarm stand-in draws, in machine-panel px: the cluster (center ball + one ring)
-## plus one 8 px count line under it, wide enough for "+9999".
+## Where the overflow funnel draws, in machine-panel px: the 24 px wide V (and its 2 px line) above the mouth, and
+## left of it a 34 px column with two 8 px lines (balls left, combo multiplier) for "99999" / "x2.00".
 func swarm_rect() -> Rect2:
-	var e: float = 3.0 * float(cfg.sim.ball_radius)
-	var w: float = maxf(2.0 * e, 40.0)
-	return Rect2(swarm_at.x - w / 2.0, swarm_at.y - e, w, 2.0 * e + 10.0)
+	return Rect2(swarm_at.x - 48.0, swarm_at.y - 13.0, 61.0, 21.0)
 
 
 ## Refills ball_batch (built on first use: a radius-r circle mesh) with one instance per live ball, at its sim

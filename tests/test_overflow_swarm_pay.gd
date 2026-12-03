@@ -38,12 +38,12 @@ func _initialize() -> void:
 	_check(data.type_reactions.enabled == false, "type reactions on in data: %s" % [data.type_reactions])
 	await process_frame  # the root joins the tree here, so added nodes get _ready
 
-	# Off (data default): landings free room under the cap, but the swarm only holds and coins move only on landings.
+	# Off (data default): landings free room under the cap, the funnel releases the pile, and coins move only on landings.
 	var m: DropMachine = await _held_machine(false)
 	var bad: PackedStringArray = []
 	for t: int in HZ * 20:
 		bad.append_array(_tick_checked(m, t, 0))
-	_check(bad.is_empty() and m.swarm == HELD and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP,
+	_check(bad.is_empty() and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP + HELD,
 			"pay off: swarm %d, overflow %d, %d live, %d landed; %s" % [m.swarm, m.overflow, m.sim.count(), _sum(m.hole_hits), ", ".join(bad.slice(0, 3))])
 	m.free()
 
@@ -61,24 +61,25 @@ func _initialize() -> void:
 		m.free()
 	_check(burst_coins[0] == burst_coins[1], "empty swarm paid: burst coins %s" % [burst_coins])
 
-	# On, small cap: every tick the swarm holds pays pay_coins on top of landings; swarm, overflow and the sim
-	# are untouched by pay. Once all live balls land, each further tick pays exactly pay_coins.
+	# On, small cap: every tick the pile still holds balls after the funnel's release pays pay_coins on top of landings
+	# (raw: no hole table, upgrades or funnel combo); pay never touches the pile, overflow or the sim. While the sim is
+	# full nothing lands or releases, so each tick pays exactly pay_coins.
 	m = await _held_machine(true)
 	var per: int = int(m.cfg.swarm.pay_coins)
 	_check(per > 0, "swarm.pay_coins %d pays nothing" % per)
 	bad.clear()
-	var t: int = 0
-	while m.sim.count() > 0 and t < HZ * 20:
-		bad.append_array(_tick_checked(m, t, per))
-		t += 1
-	_check(m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP, "pay on: %d live after %d ticks" % [m.sim.count(), t])
-	var hits := m.hole_hits.duplicate()
 	var c0: int = m.coins
 	for k: int in HZ:
-		bad.append_array(_tick_checked(m, t + k, per))
-	_check(bad.is_empty() and m.coins == c0 + HZ * per and m.hole_hits == hits and m.sim.count() == 0 and m.swarm == HELD and m.overflow == HELD,
-			"pay on, held: coins %d -> %d over %d ticks (want +%d), swarm %d, overflow %d; %s" % [c0, m.coins, HZ, HZ * per, m.swarm, m.overflow, ", ".join(bad.slice(0, 3))])
-	print("  pay on, cap %d: %d held balls pay %d coin(s) per tick; swarm and overflow stay %d" % [TEST_CAP, HELD, per, HELD])
+		bad.append_array(_tick_checked(m, k, per))
+	_check(m.coins == c0 + HZ * per and _sum(m.hole_hits) == 0 and m.sim.count() == TEST_CAP and m.swarm == HELD and m.overflow == HELD,
+			"pay on, full sim: coins %d -> %d over %d ticks (want +%d), swarm %d, overflow %d" % [c0, m.coins, HZ, HZ * per, m.swarm, m.overflow])
+	var t: int = HZ
+	while (m.swarm > 0 or m.sim.count() > 0) and t < HZ * 30:
+		bad.append_array(_tick_checked(m, t, per))
+		t += 1
+	_check(bad.is_empty() and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP + HELD,
+			"pay on: swarm %d, overflow %d, %d live, %d landed after %d ticks; %s" % [m.swarm, m.overflow, m.sim.count(), _sum(m.hole_hits), t, ", ".join(bad.slice(0, 3))])
+	print("  pay on, cap %d: %d held balls pay %d coin(s) per tick until the funnel releases the last; overflow stays %d" % [TEST_CAP, HELD, per, HELD])
 	m.free()
 
 	# On, swarm empty: ticks pay nothing, and a drop below the cap still spawns a live ball that pays only its landing.
@@ -121,8 +122,8 @@ func _initialize() -> void:
 	_check(r != null and r.shape == "square" and r.at == Vector2i(0, 0) and bp.items == [r], "backpack fuse: %s" % [r])
 	bp.free()
 
-	# In Main: the existing swarm hook stays in the machine panel, clear of the pegs, injector and right
-	# column; with pay on in memory the lever's refused ball pays into the shared coins; the swarm is not saved.
+	# In Main: the funnel hook stays in the machine panel, clear of the pegs, injector and right column; with pay on
+	# in memory the lever's refused ball pays into the shared coins until it drops from the funnel; not saved.
 	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await process_frame
@@ -168,7 +169,7 @@ func _initialize() -> void:
 	for k: int in HZ * 20:
 		bad.append_array(_tick_checked(m, k, int(m.cfg.swarm.pay_coins), true))
 		_check(m.sim.count() <= TEST_CAP, "Main pay passed the cap: %d live" % m.sim.count())
-	_check(bad.is_empty() and m.swarm == 1 and m.overflow == 1 and m.sim.count() == 0, "Main pay: swarm %d, overflow %d, %d live; %s"
+	_check(bad.is_empty() and m.swarm == 0 and m.overflow == 1 and m.sim.count() == 0, "Main pay: swarm %d, overflow %d, %d live; %s"
 			% [m.swarm, m.overflow, m.sim.count(), ", ".join(bad.slice(0, 3))])
 
 	main.save_game()
@@ -221,8 +222,9 @@ func _held_machine(pay: bool) -> DropMachine:
 	return m
 
 
-## One tick, then check: coins grew by exactly this tick's landing payouts plus `per` (only while the swarm
-## held balls); swarm and overflow did not move; the live sim only shrank by landings. Problems, if any.
+## One tick, then check: coins grew by exactly this tick's landing payouts plus `per` (only while the pile still held
+## balls after the funnel's release); overflow did not move; the pile only shrank by that release (one ball, iff it
+## held one and landings left room) and the live sim only by landings. Problems, if any.
 ## `physics` drives Main's _physics_process instead of tick() (lever released, so it is one tick).
 func _tick_checked(m: DropMachine, t: int, per: int, physics: bool = false) -> PackedStringArray:
 	var hits := m.hole_hits.duplicate()
@@ -235,8 +237,9 @@ func _tick_checked(m: DropMachine, t: int, per: int, physics: bool = false) -> P
 	else:
 		m.tick()
 	var gone: int = _sum(m.hole_hits) + m.recycled - gone0
-	var want: int = _landing_pay(m, hits) + (per if held.x > 0 else 0)
-	if m.coins - c0 != want or Vector2i(m.swarm, m.overflow) != held or m.sim.count() != n0 - gone:
+	var out: int = 1 if held.x > 0 and n0 - gone < int(m.cfg.sim.max_balls) else 0
+	var want: int = _landing_pay(m, hits) + (per if held.x - out > 0 else 0)
+	if m.coins - c0 != want or Vector2i(m.swarm, m.overflow) != held - Vector2i(out, 0) or m.sim.count() != n0 - gone + out:
 		return PackedStringArray(["tick %d: coins +%d (want +%d), swarm/overflow %s -> %s, live %d -> %d (%d gone)"
 				% [t, m.coins - c0, want, held, Vector2i(m.swarm, m.overflow), n0, m.sim.count(), gone]])
 	return PackedStringArray()

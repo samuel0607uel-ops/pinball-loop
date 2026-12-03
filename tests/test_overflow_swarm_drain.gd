@@ -1,7 +1,8 @@
 extends SceneTree
-## Headless tests for the overflow-swarm drain stand-in (data/machine.json "swarm.drain"). Exit code 0 = pass.
+## Headless tests for the overflow-swarm drain, now the funnel's always-on release (data/machine.json "swarm.drain"
+## is superseded and no longer read). Exit code 0 = pass.
 ##   godot --headless --path . -s tests/test_overflow_swarm_drain.gd
-## Drain is off in data. Checks that need it on set it on a machine's own in-memory cfg (fusion, split,
+## Checks run with swarm.drain both off (data) and on (in-memory cfg) to show the flag changes nothing (fusion, split,
 ## magnetism and type reactions left at their data defaults, off), usually with a small in-memory cap.
 
 const HZ := 240
@@ -36,18 +37,8 @@ func _initialize() -> void:
 	_check(data.type_reactions.enabled == false, "type reactions on in data: %s" % [data.type_reactions])
 	await process_frame  # the root joins the tree here, so added nodes get _ready
 
-	# Off (data default): landings free room under the cap, but the swarm only holds.
-	var m: DropMachine = await _held_machine(false)
-	var tick_moved: bool = false
-	for _t: int in HZ * 20:
-		var held := Vector2i(m.swarm, m.overflow)
-		m.tick()
-		tick_moved = tick_moved or Vector2i(m.swarm, m.overflow) != held
-	_check(not tick_moved and m.swarm == HELD and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP,
-			"drain off: swarm %d, overflow %d, %d live, %d landed (a tick moved swarm/overflow: %s)" % [m.swarm, m.overflow, m.sim.count(), _sum(m.hole_hits), tick_moved])
-	m.free()
-
 	# Off and on (data cap, swarm empty): the burst matches the off snapshot, so an empty swarm spawns nothing.
+	var m: DropMachine
 	for drain: bool in [false, true]:
 		m = await _machine(0, drain)
 		var peak: int = _burst(m)
@@ -57,46 +48,25 @@ func _initialize() -> void:
 				"drain %s, burst: holes %s, %d bounces (want %s, %d), peak %d" % [drain, m.hole_hits, sim.static_bounces, BURST_HOLES, BURST_BOUNCES, peak])
 		m.free()
 
-	# On, small cap: each tick, one held ball re-enters iff the swarm is non-empty and landings left room.
-	# It spawns at the cluster moving down at a zero-charge pull, default type; overflow never shrinks or grows.
-	m = await _held_machine(true)
-	var at := Vector2(m.cfg.swarm.x, m.cfg.swarm.y)
-	var vel := Vector2(0.0, m.cfg.injector.min_speed)
-	var base: int = m.cfg.type_reactions.default_type
-	var first_drain: int = -1
-	var bad: PackedStringArray = []
-	for t: int in HZ * 30:
-		var n0: int = m.sim.count()
-		var s0: int = m.swarm
-		var gone0: int = _sum(m.hole_hits) + m.recycled
-		m.tick()
-		var gone: int = _sum(m.hole_hits) + m.recycled - gone0
-		var want: int = 1 if s0 > 0 and n0 - gone < TEST_CAP else 0
-		if s0 - m.swarm != want or m.overflow != HELD or m.sim.count() != n0 - gone + want or m.sim.count() > TEST_CAP:
-			bad.append("tick %d: live %d->%d (%d gone), swarm %d->%d, overflow %d" % [t, n0, m.sim.count(), gone, s0, m.swarm, m.overflow])
-		if want == 1:
-			var last: int = m.sim.count() - 1
-			if m.sim.positions()[last] != at or m.sim.velocities()[last] != vel or (m.sim as GDBallSim).types()[last] != base:
-				bad.append("tick %d: re-entered at %s moving %s" % [t, m.sim.positions()[last], m.sim.velocities()[last]])
-			if first_drain < 0:
-				first_drain = t
-				_check(gone > 0 and n0 == TEST_CAP, "first drain at tick %d without a landing freeing the full sim (%d gone, %d live)" % [t, gone, n0])
-		if m.swarm == 0 and m.sim.count() == 0:
-			break
-	_check(bad.is_empty(), "drain on: %s" % ", ".join(bad.slice(0, 3)))
-	_check(first_drain >= 0 and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP + HELD and m.recycled == 0,
-			"drain on: swarm %d, overflow %d, %d live, %d landed of %d" % [m.swarm, m.overflow, m.sim.count(), _sum(m.hole_hits), TEST_CAP + HELD])
-	print("  drain on, cap %d: %d held balls re-entered from tick %d; overflow stays %d" % [TEST_CAP, HELD, first_drain, m.overflow])
+	# Off (data default) and on, small cap: always-on release, the flag changes nothing (no pause, no double release).
+	# Each tick, one held ball re-enters iff the swarm is non-empty and landings left room. It spawns at the funnel
+	# mouth moving down at a zero-charge pull, default type; overflow never shrinks or grows.
+	var at := Vector2.ZERO
+	for drain: bool in [false, true]:
+		m = await _held_machine(drain)
+		at = Vector2(m.cfg.swarm.x, m.cfg.swarm.y)
+		var first_drain: int = _check_release(m, "drain %s" % drain)
+		print("  drain %s, cap %d: %d held balls re-entered from tick %d; overflow stays %d" % [drain, TEST_CAP, HELD, first_drain, m.overflow])
 
-	# On: a drop below the cap still spawns a live ball, and with the swarm empty ticks spawn nothing extra.
-	_check(m.drop(0.5) and m.sim.count() == 1 and m.swarm == 0 and m.overflow == HELD, "drop below the cap with drain on: %d live, swarm %d" % [m.sim.count(), m.swarm])
-	var landed: int = _sum(m.hole_hits)
-	var worst: int = 0
-	while m.sim.count() > 0 and _sum(m.hole_hits) == landed:
-		m.tick()
-		worst = maxi(worst, m.sim.count())
-	_check(worst <= 1 and m.sim.count() == 0 and _sum(m.hole_hits) == landed + 1 and m.swarm == 0, "empty swarm spawned extras: peak %d" % worst)
-	m.free()
+		# A drop below the cap still spawns a live ball, and with the swarm empty ticks spawn nothing extra.
+		_check(m.drop(0.5) and m.sim.count() == 1 and m.swarm == 0 and m.overflow == HELD, "drop below the cap, drain %s: %d live, swarm %d" % [drain, m.sim.count(), m.swarm])
+		var landed: int = _sum(m.hole_hits)
+		var worst: int = 0
+		while m.sim.count() > 0 and _sum(m.hole_hits) == landed:
+			m.tick()
+			worst = maxi(worst, m.sim.count())
+		_check(worst <= 1 and m.sim.count() == 0 and _sum(m.hole_hits) == landed + 1 and m.swarm == 0, "empty swarm spawned extras: peak %d" % worst)
+		m.free()
 
 	# Backpack glow is still tint only with drain on: same drops give the same sim and swarm.
 	var tag: String = (JSON.parse_string(FileAccess.get_file_as_string("res://data/backpack.json")) as Dictionary).effects.ball_ability
@@ -123,14 +93,14 @@ func _initialize() -> void:
 	_check(r != null and r.shape == "square" and r.at == Vector2i(0, 0) and bp.items == [r], "backpack fuse: %s" % [r])
 	bp.free()
 
-	# In Main: the existing swarm hook stays in the machine panel, clear of the pegs, injector and right
-	# column; with drain on in memory the lever's refused ball drains back once room frees; nothing is saved.
+	# In Main: the funnel hook stays in the machine panel, clear of the pegs, injector and right column; with drain
+	# at its data default (off, no longer read) the lever's refused ball drops back from the funnel once room frees;
+	# nothing is saved.
 	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await process_frame
 	m = main.get_node("Machine/SubViewport/DropMachine")
 	m.set_physics_process(false)
-	m.cfg.swarm.drain = true
 	m.cfg.sim.max_balls = TEST_CAP
 	m.sim.setup(m.cfg, m.circle_pos, m.circle_rad)
 	while m.sim.count() < TEST_CAP:
@@ -194,7 +164,7 @@ func _initialize() -> void:
 	_check(not InputMap.get_actions().any(func(act: StringName) -> bool: return String(act).containsn("drain") or String(act).containsn("swarm")),
 			"a drain / swarm input action exists")
 
-	print("  swarm drain: placeholder, off in data; on, one held ball per tick re-enters at %s when there's room; overflow untouched; not saved" % at)
+	print("  swarm drain: superseded by the funnel's always-on release; one held ball per tick re-enters at %s when there's room, swarm.drain off or on; overflow untouched; not saved" % at)
 	print("overflow swarm drain tests: ", "PASS" if _fails.is_empty() else "FAIL (%d)" % _fails.size())
 	quit(0 if _fails.is_empty() else 1)
 
@@ -221,6 +191,39 @@ func _held_machine(drain: bool) -> DropMachine:
 		_check(not m.drop(0.5) and m.swarm == i + 1 and m.overflow == i + 1 and m.sim.count() == TEST_CAP,
 				"refused drop %d: swarm %d, overflow %d, %d live" % [i, m.swarm, m.overflow, m.sim.count()])
 	return m
+
+
+## Ticks a _held_machine until its swarm and sim are empty, checking every tick: one held ball re-enters iff the
+## swarm held one and landings left room, at the funnel mouth moving down at a zero-charge pull, default type;
+## overflow never moves. Returns the first release tick.
+func _check_release(m: DropMachine, label: String) -> int:
+	var at := Vector2(m.cfg.swarm.x, m.cfg.swarm.y)
+	var vel := Vector2(0.0, m.cfg.injector.min_speed)
+	var base: int = m.cfg.type_reactions.default_type
+	var first_drain: int = -1
+	var bad: PackedStringArray = []
+	for t: int in HZ * 30:
+		var n0: int = m.sim.count()
+		var s0: int = m.swarm
+		var gone0: int = _sum(m.hole_hits) + m.recycled
+		m.tick()
+		var gone: int = _sum(m.hole_hits) + m.recycled - gone0
+		var want: int = 1 if s0 > 0 and n0 - gone < TEST_CAP else 0
+		if s0 - m.swarm != want or m.overflow != HELD or m.sim.count() != n0 - gone + want or m.sim.count() > TEST_CAP:
+			bad.append("tick %d: live %d->%d (%d gone), swarm %d->%d, overflow %d" % [t, n0, m.sim.count(), gone, s0, m.swarm, m.overflow])
+		if want == 1:
+			var last: int = m.sim.count() - 1
+			if m.sim.positions()[last] != at or m.sim.velocities()[last] != vel or (m.sim as GDBallSim).types()[last] != base:
+				bad.append("tick %d: re-entered at %s moving %s" % [t, m.sim.positions()[last], m.sim.velocities()[last]])
+			if first_drain < 0:
+				first_drain = t
+				_check(gone > 0 and n0 == TEST_CAP, "%s: first drain at tick %d without a landing freeing the full sim (%d gone, %d live)" % [label, t, gone, n0])
+		if m.swarm == 0 and m.sim.count() == 0:
+			break
+	_check(bad.is_empty(), "%s: %s" % [label, ", ".join(bad.slice(0, 3))])
+	_check(first_drain >= 0 and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP + HELD and m.recycled == 0,
+			"%s: swarm %d, overflow %d, %d live, %d landed of %d" % [label, m.swarm, m.overflow, m.sim.count(), _sum(m.hole_hits), TEST_CAP + HELD])
+	return first_drain
 
 
 ## test_machine's seeded 50-ball burst (one drop every 6 ticks, alternating pulls), drained. Peak live count.

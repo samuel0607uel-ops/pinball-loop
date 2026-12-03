@@ -44,12 +44,15 @@ func _initialize() -> void:
 		_check(not m.drop(0.5) and m.swarm == i + 1 and m.overflow == i + 1 and m.sim.count() == TEST_CAP,
 				"refused drop %d: swarm %d, overflow %d, %d live" % [i, m.swarm, m.overflow, m.sim.count()])
 
-	# Keep pulling while it plays out: live balls never pass the cap, every refusal joins the swarm,
-	# landings free room for live drops again, and the swarm only holds (nothing drains it yet).
+	# Keep pulling while it plays out: live balls never pass the cap, every refusal joins the pile, and the
+	# funnel's always-on release drops at most one waiting ball per tick into freed room until the pile is empty.
 	var refused: int = m.overflow
 	var spawned: int = TEST_CAP
 	var worst: int = 0
-	for t: int in 240 * 20:
+	var bad_release: bool = false
+	for t: int in 240 * 300:
+		if t >= 240 * 8 and m.swarm == 0 and m.sim.count() == 0:
+			break
 		if t % 12 == 0 and t < 240 * 8:
 			var before: int = m.swarm
 			if m.drop(float(t % 5) / 4.0):
@@ -57,13 +60,15 @@ func _initialize() -> void:
 				_check(m.swarm == before, "a live drop grew the swarm %d -> %d" % [before, m.swarm])
 			else:
 				refused += 1
+		var held := Vector2i(m.swarm, m.overflow)
 		m.tick()
+		bad_release = bad_release or m.overflow != held.y or held.x - m.swarm not in [0, 1]
 		worst = maxi(worst, m.sim.count())
-	_check(worst <= TEST_CAP, "live balls reached %d over the %d cap" % [worst, TEST_CAP])
-	_check(m.swarm == refused and m.overflow == refused and refused > 3, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
-	_check(spawned > TEST_CAP and m.sim.count() == 0 and _sum(m.hole_hits) == spawned and m.recycled == 0,
-			"%d spawned, %d landed, %d still live, %d recycled" % [spawned, _sum(m.hole_hits), m.sim.count(), m.recycled])
-	print("  small cap %d: %d live drops landed, %d refused into the swarm" % [TEST_CAP, spawned, m.swarm])
+	_check(worst <= TEST_CAP and not bad_release, "live balls reached %d over the %d cap, or a tick released badly %s" % [worst, TEST_CAP, bad_release])
+	_check(m.swarm == 0 and m.overflow == refused and refused > 3, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
+	_check(m.sim.count() == 0 and _sum(m.hole_hits) == spawned + refused and m.recycled == 0,
+			"%d spawned, %d refused, %d landed, %d still live, %d recycled" % [spawned, refused, _sum(m.hole_hits), m.sim.count(), m.recycled])
+	print("  small cap %d: %d live drops and %d refused (funnel-released) balls landed" % [TEST_CAP, spawned, refused])
 	m.free()
 
 	# Glow is still tint only: same drops (live and refused) give the same sim and swarm with or without it.
@@ -147,7 +152,7 @@ func _initialize() -> void:
 		_check(hits == [&"drop"], "%s maps to %s, expected only drop" % [OS.get_keycode_string(key), hits])
 	_check(not InputMap.get_actions().any(func(a: StringName) -> bool: return String(a).containsn("swarm")), "a swarm input action exists")
 
-	print("  swarm: placeholder, refused drops at the cap join one cluster drawn at %s; nothing drains it; not saved" % sr.position)
+	print("  swarm: placeholder, refused drops at the cap wait in the funnel at %s and drop back in, one per tick, when there's room; not saved" % sr.position)
 	print("overflow swarm tests: ", "PASS" if _fails.is_empty() else "FAIL (%d)" % _fails.size())
 	quit(0 if _fails.is_empty() else 1)
 

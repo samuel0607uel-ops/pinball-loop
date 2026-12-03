@@ -78,15 +78,17 @@ func _initialize() -> void:
 	m.free()
 
 	# On, small in-memory cap: drops below it spawn live balls; refused drops (and only those) join the
-	# swarm, which never drains; live balls never pass the cap.
+	# funnel pile, which releases at most one ball per tick until empty; live balls never pass the cap.
 	m = await _machine(true, TEST_CAP)
 	for i: int in TEST_CAP:
 		_check(m.drop(0.5) and m.sim.count() == i + 1 and m.swarm == 0, "drop %d below the cap: %d live, swarm %d" % [i, m.sim.count(), m.swarm])
 	var spawned: int = TEST_CAP
 	var refused: int = 0
 	var worst: int = 0
-	var shrank: bool = false
-	for t: int in HZ * 20:
+	var bad_release: bool = false
+	for t: int in HZ * 300:
+		if t >= HZ * 8 and m.swarm == 0 and m.sim.count() == 0:
+			break
 		if t % 6 == 0 and t < HZ * 8:
 			var before: int = m.swarm
 			if m.drop(float(t % 5) / 4.0):
@@ -94,14 +96,14 @@ func _initialize() -> void:
 				_check(m.swarm == before, "a live drop grew the swarm %d -> %d" % [before, m.swarm])
 			else:
 				refused += 1
-		var held: int = m.swarm
+		var held := Vector2i(m.swarm, m.overflow)
 		m.tick()
-		shrank = shrank or m.swarm < held
+		bad_release = bad_release or m.overflow != held.y or held.x - m.swarm not in [0, 1]
 		worst = maxi(worst, m.sim.count())
 	sim = m.sim as GDBallSim
-	_check(worst <= TEST_CAP and not shrank, "small cap %d: peak %d live, swarm shrank %s" % [TEST_CAP, worst, shrank])
-	_check(refused > 0 and m.swarm == refused and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
-	_check(sim.fusions > 0 and _sum(m.hole_hits) + sim.fusions == spawned and m.sim.count() == 0,
+	_check(worst <= TEST_CAP and not bad_release, "small cap %d: peak %d live, a tick released badly %s" % [TEST_CAP, worst, bad_release])
+	_check(refused > 0 and m.swarm == 0 and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
+	_check(sim.fusions > 0 and _sum(m.hole_hits) + sim.fusions == spawned + refused and m.sim.count() == 0,
 			"%d spawned, %d landed, %d fused, %d live" % [spawned, _sum(m.hole_hits), sim.fusions, m.sim.count()])
 	m.free()
 

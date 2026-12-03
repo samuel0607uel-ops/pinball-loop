@@ -104,19 +104,20 @@ func _initialize() -> void:
 			"reactions on, default-type burst: holes %s, %d bounces, %d reactions, peak %d" % [m.hole_hits, sim.static_bounces, sim.reactions, peak])
 	m.free()
 
-	# On, cap 2: a full sim refuses a drop into the swarm; the reaction frees the sim without touching
-	# overflow or swarm (not typed, not consumed); then a drop below the cap spawns a live ball.
+	# On, cap 2: a full sim refuses a drop into the funnel pile; the reaction frees the sim without touching
+	# overflow (the pile is not typed, not consumed) and the waiting ball drops from the funnel into the freed
+	# room; then a drop below the cap spawns a live ball.
 	m = await _machine(true, 2)
 	_pair(m, base, other)
 	_check(not m.drop(0.0) and m.overflow == 1 and m.swarm == 1, "cap 2 full: drop not refused (overflow %d, swarm %d)" % [m.overflow, m.swarm])
 	m.tick()
-	_check(m.sim.count() == 0 and (m.sim as GDBallSim).reactions == 1 and m.overflow == 1 and m.swarm == 1,
+	_check(m.sim.count() == 1 and (m.sim as GDBallSim).reactions == 1 and m.overflow == 1 and m.swarm == 0,
 			"cap 2 reaction: %d live, overflow %d, swarm %d" % [m.sim.count(), m.overflow, m.swarm])
-	_check(m.drop(0.0) and m.sim.count() == 1 and m.overflow == 1 and m.swarm == 1, "drop below the cap after a reaction: %d live, swarm %d" % [m.sim.count(), m.swarm])
+	_check(m.drop(0.0) and m.sim.count() == 2 and m.overflow == 1 and m.swarm == 0, "drop below the cap after a reaction: %d live, swarm %d" % [m.sim.count(), m.swarm])
 	m.free()
 
 	# On, small in-memory cap: drops below it spawn live balls; refused drops (and only those) join the
-	# swarm, which never drains; live balls never pass the cap; default-type drops never react.
+	# funnel pile, which releases at most one ball per tick until empty; live balls never pass the cap; default-type drops never react.
 	m = await _machine(true, TEST_CAP)
 	for i: int in TEST_CAP:
 		_check(m.drop(0.5) and m.sim.count() == i + 1 and m.swarm == 0, "drop %d below the cap: %d live, swarm %d" % [i, m.sim.count(), m.swarm])
@@ -124,7 +125,9 @@ func _initialize() -> void:
 	var refused: int = 0
 	var worst: int = 0
 	var tick_moved: bool = false
-	for t: int in HZ * 20:
+	for t: int in HZ * 300:
+		if t >= HZ * 8 and m.swarm == 0 and m.sim.count() == 0:
+			break
 		if t % 6 == 0 and t < HZ * 8:
 			if m.drop(float(t % 5) / 4.0):
 				spawned += 1
@@ -132,12 +135,12 @@ func _initialize() -> void:
 				refused += 1
 		var held: Vector2i = Vector2i(m.swarm, m.overflow)
 		m.tick()
-		tick_moved = tick_moved or Vector2i(m.swarm, m.overflow) != held
+		tick_moved = tick_moved or m.overflow != held.y or held.x - m.swarm not in [0, 1]
 		worst = maxi(worst, m.sim.count())
 	_check(worst <= TEST_CAP and not tick_moved and (m.sim as GDBallSim).reactions == 0,
-			"small cap %d: peak %d live, a tick changed swarm/overflow %s, %d reactions" % [TEST_CAP, worst, tick_moved, (m.sim as GDBallSim).reactions])
-	_check(refused > 0 and m.swarm == refused and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
-	_check(_sum(m.hole_hits) == spawned and m.sim.count() == 0, "%d spawned, %d landed, %d live" % [spawned, _sum(m.hole_hits), m.sim.count()])
+			"small cap %d: peak %d live, a tick released badly %s, %d reactions" % [TEST_CAP, worst, tick_moved, (m.sim as GDBallSim).reactions])
+	_check(refused > 0 and m.swarm == 0 and m.overflow == refused, "swarm %d, overflow %d, refused %d" % [m.swarm, m.overflow, refused])
+	_check(_sum(m.hole_hits) == spawned + refused and m.sim.count() == 0, "%d spawned, %d landed, %d live" % [spawned, _sum(m.hole_hits), m.sim.count()])
 	m.free()
 
 	# Types stay in step with live balls through fusion removals and split births (reactions off; those

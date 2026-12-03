@@ -1,9 +1,10 @@
 extends SceneTree
-## Headless tests for the overflow-swarm collide stand-in (data/machine.json "swarm.collide"). Exit code 0 = pass.
+## Headless tests for the overflow-swarm collide stand-in (data/machine.json "swarm.collide"), inert since the overflow
+## funnel: no funnel hitbox, no leftover circle, no absorb. Exit code 0 = pass.
 ##   godot --headless --path . -s tests/test_overflow_swarm_collide.gd
 ## Collide is off in data. Checks that need it on set it on a machine's own in-memory cfg (drain, pay, move, fusion,
 ## split, magnetism and type reactions left at their data defaults, off), usually with a small in-memory cap.
-## The collider radius is read from data (swarm.collide_radius), never hard-coded here.
+## The old collider radius is read from data (swarm.collide_radius), never hard-coded here.
 
 const HZ := 240
 ## Test-only cap, set on a machine's in-memory cfg. Not a design number; never written to data.
@@ -19,12 +20,10 @@ const BURST_HOLES := [6, 2, 4, 4, 7, 8, 6, 2, 6, 5]
 const BURST_BOUNCES := 558
 const SAVE_KEYS := ["stage", "reached", "wave", "cleared", "coins", "upgrades", "backpack", "auto_on", "auto_progress"]
 const HOME := Vector2(120.0, 22.0)
-## One live ball shot sideways through the cluster, relative to the point it aims at: clear of pegs and walls.
+## One live ball shot sideways through the funnel mouth, relative to the point it aims at: clear of pegs and walls.
 const SHOT_FROM := Vector2(-24.0, -4.0)
 const SHOT_V := Vector2(240.0, 0.0)
 const SHOT_TICKS := 48
-## Where a poked, emptied swarm's cluster was "left" (as if a past move stopped there).
-const LEFT_AT := Vector2(80.0, 22.0)
 
 var _fails: PackedStringArray = []
 
@@ -51,21 +50,22 @@ func _initialize() -> void:
 	_check(data.type_reactions.enabled == false, "type reactions on in data: %s" % [data.type_reactions])
 	await process_frame  # the root joins the tree here, so added nodes get _ready
 
-	# Off (data default), held swarm: a ball shot through the cluster passes through; the swarm only holds at home.
+	# Off (data default), held pile: a ball shot through the funnel mouth passes through. Cap 1, so the shot ball fills
+	# the sim and HELD refused drops wait in the funnel for the whole shot; afterwards the funnel releases them.
 	var bad: PackedStringArray = []
-	var m: DropMachine = await _held_machine(false, bad)
-	var off_path: PackedVector2Array = _shot(m, HOME, bad)
+	var m: DropMachine = await _machine(1, false)
+	var off_path: PackedVector2Array = _shot(m, HOME, bad, HELD)
 	var closest: float = INF
 	for p: Vector2 in off_path:
 		closest = minf(closest, p.length())
 	_check(closest < rr and off_path[-1].x > rr, "collide off: shot did not pass through (closest %f, end %s)" % [closest, off_path[-1]])
 	for t: int in HZ * 20:
 		bad.append_array(_tick_checked(m, t))
-	_check(bad.is_empty() and m.swarm == HELD and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME,
+	_check(bad.is_empty() and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME,
 			"collide off: swarm %d, overflow %d, %d live, at %s; %s" % [m.swarm, m.overflow, m.sim.count(), m.swarm_at, ", ".join(bad.slice(0, 3))])
 	m.free()
 
-	# Off and on (data cap, swarm empty): the burst matches the off snapshot, pays only landings, and the cluster stays home.
+	# Off and on (data cap, swarm empty): the burst matches the off snapshot, pays only landings, and the funnel stays home.
 	for collide: bool in [false, true]:
 		m = await _machine(0, collide)
 		var peak: int = _burst(m)
@@ -74,45 +74,30 @@ func _initialize() -> void:
 				and sim.reactions == 0 and m.overflow == 0 and m.swarm == 0 and peak <= int(m.cfg.sim.max_balls),
 				"collide %s, burst: holes %s, %d bounces (want %s, %d), peak %d" % [collide, m.hole_hits, sim.static_bounces, BURST_HOLES, BURST_BOUNCES, peak])
 		_check(m.coins == _landing_pay(m, PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])) and m.swarm_at == HOME,
-				"collide %s, burst: coins %d not from landings only, or cluster at %s" % [collide, m.coins, m.swarm_at])
+				"collide %s, burst: coins %d not from landings only, or funnel at %s" % [collide, m.coins, m.swarm_at])
 		m.free()
 
-	# On, held swarm: the same shot bounces off the cluster and never ends a tick inside the collider. Swarm, overflow,
-	# coins, swarm_at, the live count and static_bounces are untouched by the bounce (_shot checks every tick).
+	# On, held pile: no funnel hitbox and no leftover circle, so the same shot takes exactly the collide-off path.
+	# Pile, overflow, coins, swarm_at, the live count and static_bounces are untouched (_shot checks every tick).
 	bad.clear()
-	m = await _held_machine(true, bad)
-	var on_path: PackedVector2Array = _shot(m, HOME, bad)
-	var inside: int = 0
-	for p: Vector2 in on_path:
-		if p.length() < rr - 0.01:
-			inside += 1
-	_check(on_path != off_path and inside == 0 and on_path[-1].x < -rr and m.sim.velocities()[0].x < 0.0,
-			"collide on: shot not bounced (%d ticks inside, end %s, v %s)" % [inside, on_path[-1], m.sim.velocities()[0]])
+	m = await _machine(1, true)
+	var on_path: PackedVector2Array = _shot(m, HOME, bad, HELD)
+	_check(on_path == off_path, "collide on: shot bounced off the funnel (end %s, off-path end %s)" % [on_path[-1], off_path[-1]])
 	for t: int in HZ * 20:
 		bad.append_array(_tick_checked(m, t))
-	_check(bad.is_empty() and m.swarm == HELD and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME,
+	_check(bad.is_empty() and m.swarm == 0 and m.overflow == HELD and m.sim.count() == 0 and m.swarm_at == HOME,
 			"collide on: swarm %d, overflow %d, %d live, at %s; %s" % [m.swarm, m.overflow, m.sim.count(), m.swarm_at, ", ".join(bad.slice(0, 3))])
-	print("  collide on, cap %d: a shot through the held cluster bounces back to %s; swarm and overflow stay %d" % [TEST_CAP, on_path[-1] + HOME, HELD])
-
-	# On, swarm emptied (poked; no drain), cluster left away from home: a shot through that point is not bounced.
-	m.swarm = 0
-	m.swarm_at = LEFT_AT
-	var empty_path: PackedVector2Array = _shot(m, LEFT_AT, bad)
-	var dev: float = 0.0
-	for k: int in off_path.size():
-		dev = maxf(dev, empty_path[k].distance_to(off_path[k]))
-	_check(dev < 0.01 and bad.is_empty() and m.swarm == 0 and m.overflow == HELD,
-			"empty swarm still collides: path off by %f; %s" % [dev, ", ".join(bad.slice(0, 3))])
+	print("  collide on, cap 1: a shot through the funnel mouth with %d waiting passes through to %s, as with collide off" % [HELD, on_path[-1] + HOME])
 	m.free()
 
-	# Backpack glow is still tint only with collide on: same drops and shot give the same sim, swarm, coins and cluster.
+	# Backpack glow is still tint only with collide on: same drops and shot give the same sim, pile, coins and funnel.
 	var tag: String = (JSON.parse_string(FileAccess.get_file_as_string("res://data/backpack.json")) as Dictionary).effects.ball_ability
 	var runs: Array = []
 	for ability: String in ["", tag]:
 		bad.clear()
-		m = await _held_machine(true, bad)
+		m = await _machine(1, true)
 		m.ball_ability = ability
-		var path: PackedVector2Array = _shot(m, HOME, bad)
+		var path: PackedVector2Array = _shot(m, HOME, bad, HELD)
 		runs.append([path, m.sim.velocities(), m.hole_hits, m.swarm, m.overflow, m.coins, m.swarm_at, bad.is_empty()])
 		m.free()
 	_check(runs[0] == runs[1] and runs[0][0] == on_path, "ball ability changed the collide sim: %s / %s" % [runs[0].slice(2), runs[1].slice(2)])
@@ -128,8 +113,8 @@ func _initialize() -> void:
 	_check(r != null and r.shape == "square" and r.at == Vector2i(0, 0) and bp.items == [r], "backpack fuse: %s" % [r])
 	bp.free()
 
-	# In Main, collide off (data default): the lever's refused ball joins the swarm, and the hook sits at home in the
-	# machine panel, clear of the pegs, injector and right column.
+	# In Main, collide off (data default): the lever's refused ball joins the pile and drops back from the funnel, and
+	# the hook sits at home in the machine panel, clear of the pegs, injector and right column.
 	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await process_frame
@@ -147,7 +132,7 @@ func _initialize() -> void:
 	m._physics_process(0.0)
 	for _k: int in HZ * 20:
 		m._physics_process(0.0)
-	_check(m.swarm == 1 and m.overflow == 1 and m.sim.count() == 0 and m.swarm_at == HOME,
+	_check(m.swarm == 0 and m.overflow == 1 and m.sim.count() == 0 and m.swarm_at == HOME,
 			"Main lever at the cap: swarm %d, overflow %d, %d live, at %s" % [m.swarm, m.overflow, m.sim.count(), m.swarm_at])
 
 	var slot: Rect2 = (main.get_node("Machine") as Control).get_global_rect()
@@ -192,7 +177,7 @@ func _initialize() -> void:
 	_check(not InputMap.get_actions().any(func(act: StringName) -> bool: return String(act).containsn("swarm") or String(act).containsn("collide")),
 			"a swarm / collide input action exists")
 
-	print("  swarm collide: placeholder, off in data; on, a held swarm bounces live balls off a %s px circle; empty swarm doesn't; not saved" % data.swarm.collide_radius)
+	print("  swarm collide: off in data, inert either way since the funnel (no hitbox; old radius %s px unused); not saved" % data.swarm.collide_radius)
 	print("overflow swarm collide tests: ", "PASS" if _fails.is_empty() else "FAIL (%d)" % _fails.size())
 	quit(0 if _fails.is_empty() else 1)
 
@@ -210,28 +195,14 @@ func _machine(cap: int = 0, collide: bool = false) -> DropMachine:
 	return m
 
 
-## A TEST_CAP machine filled by lever drops plus HELD refused drops in the swarm, ticked (checked) until every live
-## ball has landed.
-func _held_machine(collide: bool, bad: PackedStringArray) -> DropMachine:
-	var m: DropMachine = await _machine(TEST_CAP, collide)
-	for i: int in TEST_CAP:
-		_check(m.drop(0.5) and m.sim.count() == i + 1 and m.swarm == 0, "drop %d below the cap: %d live, swarm %d" % [i, m.sim.count(), m.swarm])
-	for i: int in HELD:
-		_check(not m.drop(0.5) and m.swarm == i + 1 and m.overflow == i + 1 and m.sim.count() == TEST_CAP,
-				"refused drop %d: swarm %d, overflow %d, %d live" % [i, m.swarm, m.overflow, m.sim.count()])
-	var t: int = 0
-	while m.sim.count() > 0 and t < HZ * 20:
-		bad.append_array(_tick_checked(m, t))
-		t += 1
-	_check(m.sim.count() == 0 and _sum(m.hole_hits) == TEST_CAP, "collide %s: %d live after %d ticks" % [collide, m.sim.count(), t])
-	return m
-
-
-## Spawns one live ball (the sim must be empty) at `at` + SHOT_FROM moving SHOT_V, ticks SHOT_TICKS, and returns its
-## path relative to `at`. Every tick: swarm, overflow, coins, swarm_at, the live count and static_bounces must not move.
-func _shot(m: DropMachine, at: Vector2, bad: PackedStringArray) -> PackedVector2Array:
+## Spawns one live ball (the sim must be empty) at `at` + SHOT_FROM moving SHOT_V, then `pile` lever drops that the
+## (cap 1) sim must refuse into the pile, ticks SHOT_TICKS, and returns its path relative to `at`. Every tick: swarm,
+## overflow, coins, swarm_at, the live count and static_bounces must not move.
+func _shot(m: DropMachine, at: Vector2, bad: PackedStringArray, pile: int = 0) -> PackedVector2Array:
 	var sim := m.sim as GDBallSim
 	_check(m.sim.count() == 0 and m.sim.spawn(at + SHOT_FROM, SHOT_V), "shot: sim not empty or spawn refused")
+	for i: int in pile:
+		_check(not m.drop(0.5) and m.swarm == i + 1, "shot: lever drop %d not refused into the pile" % i)
 	var held: Array = [m.swarm, m.overflow, m.coins, m.swarm_at, 1, sim.static_bounces]
 	var path := PackedVector2Array()
 	for t: int in SHOT_TICKS:
@@ -244,8 +215,9 @@ func _shot(m: DropMachine, at: Vector2, bad: PackedStringArray) -> PackedVector2
 	return path
 
 
-## One tick, then check: coins grew by exactly this tick's landing payouts; swarm, overflow and the cluster did not
-## move; the live sim only shrank by landings and stays under the cap.
+## One tick, then check: coins grew by exactly this tick's landing payouts; overflow and the funnel did not move; the
+## pile only shrank by the funnel's release (one ball, iff it held one and landings left room), the live sim only by
+## landings, and it stays under the cap.
 func _tick_checked(m: DropMachine, t: int) -> PackedStringArray:
 	var hits := m.hole_hits.duplicate()
 	var c0: int = m.coins
@@ -256,7 +228,9 @@ func _tick_checked(m: DropMachine, t: int) -> PackedStringArray:
 	var gone: int = _sum(m.hole_hits) + m.recycled - gone0
 	var want: int = _landing_pay(m, hits)
 	var now: Array = [m.swarm, m.overflow, m.swarm_at]
-	if m.coins - c0 != want or now != held or m.sim.count() != n0 - gone or m.sim.count() > int(m.cfg.sim.max_balls):
+	var out: int = 1 if held[0] > 0 and n0 - gone < int(m.cfg.sim.max_balls) else 0
+	held[0] -= out
+	if m.coins - c0 != want or now != held or m.sim.count() != n0 - gone + out or m.sim.count() > int(m.cfg.sim.max_balls):
 		return PackedStringArray(["tick %d: coins +%d (want +%d), swarm/overflow/at %s -> %s, live %d -> %d (%d gone)"
 				% [t, m.coins - c0, want, held, now, n0, m.sim.count(), gone]])
 	return PackedStringArray()
