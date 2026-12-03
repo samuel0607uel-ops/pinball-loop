@@ -29,8 +29,8 @@ var overflow: int = 0
 ## Overflow swarm stand-in: balls refused at the cap, held in one cluster drawn by the injector
 ## (data/machine.json "swarm"). Lives outside the sim, so it never counts against sim.max_balls.
 ## Every refused drop joins it; only the drain stand-in (swarm.drain, off in data) takes balls out.
-## Session-only, not saved.
-## TODO(design): real swarm rules: does it pay, move, collide, merge/split; budgets.
+## The pay stand-in (swarm.pay, off in data) pays coins while it holds. Session-only, not saved.
+## TODO(design): real swarm rules: pay amount/rate, move, collide, merge/split; budgets.
 var swarm: int = 0
 ## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
 ## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
@@ -101,6 +101,11 @@ func tick() -> void:
 	if swarm > 0 and bool(cfg.swarm.drain) \
 			and sim.spawn(Vector2(cfg.swarm.x, cfg.swarm.y), Vector2(0.0, cfg.injector.min_speed)):
 		swarm -= 1
+	# Overflow-swarm pay stand-in (swarm.pay, off in data): while the swarm holds balls, each tick adds a raw
+	# swarm.pay_coins (no hole reward, no upgrades). Swarm, overflow and the sim are untouched.
+	# TODO(design): real amount, rate, scaling with how many are held, upgrades; pay together with drain.
+	if swarm > 0 and bool(cfg.swarm.pay):
+		session.coins += int(cfg.swarm.pay_coins)
 
 
 func _draw() -> void:
