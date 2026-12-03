@@ -29,7 +29,8 @@ var overflow: int = 0
 ## Overflow swarm stand-in: balls refused at the cap, held in one cluster drawn by the injector
 ## (data/machine.json "swarm"). Lives outside the sim, so it never counts against sim.max_balls.
 ## Every refused drop joins it; only the drain stand-in (swarm.drain, off in data) takes balls out.
-## The pay stand-in (swarm.pay, off in data) pays coins while it holds. Session-only, not saved.
+## The pay stand-in (swarm.pay, off in data) pays coins while it holds; the collide stand-in
+## (swarm.collide, off in data) bounces live balls off it while it holds. Session-only, not saved.
 ## TODO(design): real swarm rules: pay amount/rate, move, collide, merge/split; budgets.
 var swarm: int = 0
 ## Where the swarm cluster draws: starts at the data home (swarm.x, swarm.y); only the move stand-in
@@ -92,6 +93,13 @@ func drop(charge: float) -> bool:
 ## One fixed sim step plus payouts. Public so tests can run the machine faster than real time.
 func tick() -> void:
 	sim.step(_dt)
+	# Overflow-swarm collide stand-in (swarm.collide, off in data): while the swarm holds balls, live balls that
+	# overlap one swarm.collide_radius circle at swarm_at bounce off it like a peg, right after the step. Live balls
+	# only: swarm, overflow, coins and swarm_at are untouched (no absorb, merge, payout or knockback).
+	# TODO(design): real shape, radius, bounce, what else it hits, knockback; collide with move/pay/drain and the rest.
+	# ponytail: GDBallSim-only hook (cast), add it to BallSim when a second sim port needs it.
+	if swarm > 0 and bool(cfg.swarm.collide):
+		(sim as GDBallSim).bounce_off(swarm_at, cfg.swarm.collide_radius)
 	for hole: int in sim.take_landed():
 		if hole < 0:
 			recycled += 1

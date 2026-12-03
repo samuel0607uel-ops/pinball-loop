@@ -10,6 +10,7 @@ extends BallSim
 ## - with cfg.magnetism.enabled (stand-in, off in data) live balls within range pull on each other
 ## - every ball carries a placeholder type; with cfg.type_reactions.enabled (stand-in, off in data)
 ##   two touching balls of different types consume each other instead of bouncing
+## - bounce_off(): one extra moving circle outside the static grid (overflow-swarm collide stand-in)
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -355,6 +356,31 @@ func _collide_balls() -> void:
 			_vel.resize(last)
 			_was_split.resize(last)
 			_type.resize(last)
+
+
+## Overflow-swarm collide stand-in (swarm.collide, off in data): one circle that is not in the static grid,
+## because it follows DropMachine.swarm_at. Every live ball overlapping it is pushed out and bounced with the
+## peg feel (peg_bounce / peg_friction, and the rest_on_peg roll-off). Live position and velocity only: no
+## spawn, landing or split, and not counted in static_bounces. DropMachine calls it right after step(), so
+## it holds while max_speed * dt < ball_radius + radius.
+## TODO(design): real collide shape, radius, bounce, what else it hits, cluster knockback.
+func bounce_off(center: Vector2, radius: float) -> void:
+	var rr: float = _r + radius
+	for i: int in _pos.size():
+		var d: Vector2 = _pos[i] - center
+		var d2: float = d.length_squared()
+		if d2 >= rr * rr or d2 == 0.0:
+			continue
+		var dist: float = sqrt(d2)
+		var n: Vector2 = d / dist
+		var v: Vector2 = _vel[i]
+		_pos[i] += n * (rr - dist)
+		var vn: float = v.dot(n)
+		if vn < 0.0:
+			v = (v - n * vn) * _peg_keep - n * (vn * _peg_bounce)
+		if not _rest_on_peg and n.y < -0.7 and absf(v.x) < _unstick:
+			v.x = (signf(n.x) if n.x != 0.0 else (1.0 if _rng.randi() % 2 == 0 else -1.0)) * _unstick
+		_vel[i] = v
 
 
 ## Magnetism stand-in: every pair of live balls closer than range (center to center) gets strength px/s^2
