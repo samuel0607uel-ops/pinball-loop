@@ -1,6 +1,6 @@
 # Pinball Loop – Project Planner
 
-**Status:** Organized from the current core concepts (2026-12-01). Ready for desktop project-folder setup.  
+**Status:** Organized from the current core concepts (2026-12-01). Workstream D closed 2026-12-04 (see 3.D).  
 **Working titles:** Pinball Loop / Tower Drop / Spire Drop  
 **Genre:** Roguelike tower climber / drop-machine hybrid  
 **Scope:** Small, focused standalone game  
@@ -75,11 +75,15 @@ Work through these in order where later systems depend on earlier ones. Details 
 - Item shapes, adjacency synergies, and fusions (Backpack Battles style).
 - How backpack strength feeds climb effectiveness and ball abilities.
 
-### D. Multi-ball and performance
-- Ball-to-ball interactions (collision, fusion, split, magnetism, type reactions).
-- Swarm/cluster behavior at high counts.
-- Performance approach: physics cap, overflow swarms, particle stand-ins, pooling, optional performance mode.
+### D. Multi-ball and performance — closed (2026-12-04)
 - Goal: cascades that *feel* huge while the simulation stays light. No locked ball-count numbers.
+- Landed as data-tunable placeholders in `data/machine.json` (none locked):
+  - Ball-to-ball: collision, plus fusion, split, magnetism and type-reaction stand-ins (off in data).
+  - Physics cap: the live-ball budget. Live cap = min(`budget.live_balls`, `sim.max_balls`); 250 is a placeholder (retune after a weak-laptop run). It caps fully simulated balls only, not the funnel pile, and does not follow frame time.
+  - Overflow: lever drops past the live cap wait in the overflow funnel (always-on release, funnel combo and fade). Swarm pay / move / collide stand-ins stay as built (pay off in data; move and collide inert since the funnel; `swarm.drain` superseded).
+  - Particle stand-ins, already built and off in data: `particles.enabled` (live balls) and `swarm.particles` (funnel pile).
+  - Object pooling and simplified distant collisions (off in data).
+- Left open (see section 4): remaining swarm rules, split refusal at the budget, and a visible performance-mode settings toggle.
 
 ### E. Presentation and closure
 - High-res pixel-art framing of machine + tower window + backpack.
@@ -87,6 +91,7 @@ Work through these in order where later systems depend on earlier ones. Details 
 - Visual theme shifts by tower height.
 - Win condition (top of the tower?) and what happens after.
 - Optional Echo / previous-run elements — not core.
+- May move here from D: a visible performance-mode settings toggle (still unspecified). The default-off `swarm.particles` hook is already built.
 
 ---
 
@@ -101,7 +106,10 @@ Work through these in order where later systems depend on earlier ones. Details 
 - Win condition and post-top loop.
 - Whether Echo / previous-run elements are in or out.
 - Concrete multi-ball interaction rules and any fusion/split caps.
-- Final performance budgets and swarm implementation details.
+- Final performance budgets (the 250 live-ball budget is a placeholder; retune after a run on a weak laptop).
+- Swarm pay, move, collide, merge, and drain rate. Reopen when something in normal play (a backpack ball ability, split, or an upgrade) can actually reach the live-ball budget.
+- Whether a split refused at the live-ball budget sends its extra half to the funnel.
+- A visible performance-mode settings toggle (may move to E; still unspecified). `swarm.particles` is already built.
 - Final title among Pinball Loop / Tower Drop / Spire Drop.
 
 ---
