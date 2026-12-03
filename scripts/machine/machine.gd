@@ -39,6 +39,9 @@ var swarm_at: Vector2
 ## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
 ## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
 var ball_ability: String = ""
+## Particle stand-in (data/machine.json "particles", off in data): when on, _draw draws the live balls as this one
+## instanced batch, refilled from sim.positions() each frame. Null until first drawn. Draw only, not saved.
+var ball_batch: MultiMesh
 
 ## Read-only after _ready: data/machine.json, and the static circles (pegs, then divider pieces).
 var cfg: Dictionary
@@ -161,8 +164,13 @@ func _draw() -> void:
 
 	var r: float = cfg.sim.ball_radius
 	var color: Color = ball_color()
-	for p: Vector2 in sim.positions():
-		draw_circle(p, r, color)
+	# Particle stand-in (particles.enabled, off in data): every live ball in one instanced draw instead of a
+	# draw_circle each; same spots, radius and tint. Draw only. TODO(design): real look, batching method, budgets.
+	if bool(cfg.particles.enabled):
+		draw_multimesh(_fill_ball_batch(r, color), null)
+	else:
+		for p: Vector2 in sim.positions():
+			draw_circle(p, r, color)
 
 	# Overflow swarm stand-in: up to 7 hex-packed dim balls, and how many it holds under them.
 	# TODO(design): placement and look.
@@ -181,6 +189,42 @@ func swarm_rect() -> Rect2:
 	var e: float = 3.0 * float(cfg.sim.ball_radius)
 	var w: float = maxf(2.0 * e, 40.0)
 	return Rect2(swarm_at.x - w / 2.0, swarm_at.y - e, w, 2.0 * e + 10.0)
+
+
+## Refills ball_batch (built on first use: a radius-r circle mesh) with one instance per live ball, at its sim
+## position, tinted `color`. Buffer per instance: x.x, y.x, 0, origin.x, x.y, y.y, 0, origin.y, r, g, b, a.
+func _fill_ball_batch(r: float, color: Color) -> MultiMesh:
+	if ball_batch == null:
+		var ring := PackedVector2Array()
+		for k: int in 16:
+			ring.append(Vector2.from_angle(k * TAU / 16.0) * r)
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = ring
+		arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(ring)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		ball_batch = MultiMesh.new()
+		ball_batch.transform_format = MultiMesh.TRANSFORM_2D
+		ball_batch.use_colors = true
+		ball_batch.mesh = mesh
+	var pos: PackedVector2Array = sim.positions()
+	var buf := PackedFloat32Array()
+	buf.resize(pos.size() * 12)
+	for i: int in pos.size():
+		var o: int = i * 12
+		buf[o] = 1.0
+		buf[o + 3] = pos[i].x
+		buf[o + 5] = 1.0
+		buf[o + 7] = pos[i].y
+		buf[o + 8] = color.r
+		buf[o + 9] = color.g
+		buf[o + 10] = color.b
+		buf[o + 11] = color.a
+	if ball_batch.instance_count != pos.size():
+		ball_batch.instance_count = pos.size()
+	ball_batch.buffer = buf
+	return ball_batch
 
 
 ## Ball tint: BALL_COLOR, or ABILITY_COLOR while a backpack ball ability is on.
