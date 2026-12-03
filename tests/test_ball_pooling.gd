@@ -33,7 +33,7 @@ func _initialize() -> void:
 	_check(pooly.is_empty(), "a pool size went into data: %s" % [pooly])
 	_check(data.swarm.x == HOME.x and data.swarm.y == HOME.y and data.swarm.get("drain") == false and data.swarm.get("pay") == false
 			and data.swarm.get("pay_coins") == 1.0 and data.swarm.get("move") == false and data.swarm.has("vx") and data.swarm.has("vy")
-			and data.swarm.get("collide") == false and data.swarm.has("collide_radius") and data.swarm.size() == 10,
+			and data.swarm.get("collide") == false and data.swarm.has("collide_radius") and data.swarm.get("particles") == false and data.swarm.size() == 12,
 			"swarm block changed: %s" % [data.swarm])
 	_check(data.particles.get("enabled") == false and data.fusion.enabled == false and data.split.enabled == false
 			and data.magnetism.enabled == false and data.type_reactions.enabled == false, "a stand-in is on in data")

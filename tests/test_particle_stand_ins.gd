@@ -30,8 +30,10 @@ func _initialize() -> void:
 	for k: String in SIM:
 		_check(data.sim.get(k) == SIM[k], "machine.json sim %s retuned to %s" % [k, data.sim.get(k)])
 	_check(data.get("particles") is Dictionary and data.particles.get("enabled") == false
-			and not data.sim.has("particles") and not data.swarm.has("particles") and not data.swarm.has("enabled"),
+			and data.particles.size() == 1 and not data.sim.has("particles") and not data.swarm.has("enabled"),
 			"particles not off in its own top-level block: %s" % [data.get("particles")])
+	# swarm.particles is a separate overflow-pile flag (default off), not this live-ball one.
+	_check(data.swarm.get("particles") == false, "swarm.particles not a separate default-off flag: %s" % [data.swarm])
 	_check(data.swarm.x == HOME.x and data.swarm.y == HOME.y and data.swarm.get("drain") == false and data.swarm.get("pay") == false
 			and data.swarm.get("pay_coins") == 1.0 and data.swarm.get("move") == false and data.swarm.has("vx") and data.swarm.has("vy")
 			and data.swarm.get("collide") == false and data.swarm.has("collide_radius"),

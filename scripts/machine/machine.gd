@@ -175,9 +175,14 @@ func _draw() -> void:
 	# Overflow funnel: a placeholder V at the top (left of the injector) and, to its left (clear of the release
 	# path under the mouth), how many balls are still waiting (0 when empty) over the combo multiplier while it is
 	# above 1x. TODO(design): real funnel art, count and combo look.
+	# Overflow-pile particle stand-in (swarm.particles, off in data): dim dots at the mouth instead of the V.
 	var sr: Rect2 = swarm_rect()
-	draw_line(swarm_at + Vector2(-12, -12), swarm_at + Vector2(-6, 0), WALL_COLOR, 2.0)
-	draw_line(swarm_at + Vector2(12, -12), swarm_at + Vector2(6, 0), WALL_COLOR, 2.0)
+	if bool(cfg.swarm.get("particles", false)):
+		for p: Vector2 in swarm_burst():
+			draw_circle(p, 1.5, Color(BALL_COLOR, 0.5))
+	else:
+		draw_line(swarm_at + Vector2(-12, -12), swarm_at + Vector2(-6, 0), WALL_COLOR, 2.0)
+		draw_line(swarm_at + Vector2(12, -12), swarm_at + Vector2(6, 0), WALL_COLOR, 2.0)
 	draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, swarm_at.y - 4.0), str(swarm),
 			HORIZONTAL_ALIGNMENT_RIGHT, 34.0, 8, TEXT_COLOR)
 	var mult: float = funnel_multiplier()
@@ -197,9 +202,24 @@ func _draw() -> void:
 
 
 ## Where the overflow funnel draws, in machine-panel px: the 24 px wide V (and its 2 px line) above the mouth, and
-## left of it a 34 px column with two 8 px lines (balls left, combo multiplier) for "99999" / "x2.00".
+## left of it a 34 px column with two 8 px lines (balls left, combo multiplier) for "99999" / "x2.00". The
+## swarm.particles burst (within 7.5 px of the mouth) fits inside it too.
 func swarm_rect() -> Rect2:
 	return Rect2(swarm_at.x - 48.0, swarm_at.y - 13.0, 61.0, 21.0)
+
+
+## Overflow-pile particle stand-in (swarm.particles; off or missing in data = off): the dot centers _draw puts at the
+## funnel mouth instead of the V, min(swarm.particle_cap, swarm) of them (none while empty or off), on a golden-angle
+## spiral that spreads to 6 px at the cap. Draw only, session-only, not saved; not the live-ball particles block.
+## TODO(design): real burst look, intensity curve, budgets; use with fusion, split, magnetism or type reactions.
+func swarm_burst() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if not bool(cfg.swarm.get("particles", false)):
+		return out
+	var cap: int = int(cfg.swarm.particle_cap)
+	for i: int in mini(cap, swarm):
+		out.append(swarm_at + Vector2.from_angle(i * 2.39996) * 6.0 * sqrt((i + 0.5) / cap))
+	return out
 
 
 ## Refills ball_batch (built on first use: a radius-r circle mesh) with one instance per live ball, at its sim
