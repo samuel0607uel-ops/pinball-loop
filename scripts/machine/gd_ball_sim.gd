@@ -11,6 +11,8 @@ extends BallSim
 ## - every ball carries a placeholder type; with cfg.type_reactions.enabled (stand-in, off in data)
 ##   two touching balls of different types consume each other instead of bouncing
 ## - bounce_off(): one extra moving circle outside the static grid (overflow-swarm collide stand-in)
+## - pooled storage: live balls are slots 0.._n-1 of the per-ball arrays; a removed ball's slot stays allocated
+##   and the next spawn reuses it, so the arrays only grow to the live high-water mark (never past max_balls)
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -23,6 +25,7 @@ var splits: int = 0
 ## Ball-to-ball type reactions (data/machine.json "type_reactions" stand-in): each one removed two live balls.
 var reactions: int = 0
 
+var _n: int = 0  # live balls; per-ball array slots _n.. are pooled (dead, reused by the next spawn)
 var _pos := PackedVector2Array()
 var _vel := PackedVector2Array()
 var _landed := PackedInt32Array()
@@ -149,30 +152,33 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 
 ## type: placeholder ball type; below 0 = cfg.type_reactions.default_type (every lever drop).
 func spawn(pos: Vector2, vel: Vector2, type: int = -1) -> bool:
-	if _pos.size() >= _max_balls:
+	if _n >= _max_balls:
 		return false
-	_pos.append(pos)
-	_vel.append(vel)
-	_was_split.append(0)
-	_type.append(_default_type if type < 0 else type)
+	_put(pos, vel, 0, _default_type if type < 0 else type)
 	return true
 
 
 func count() -> int:
-	return _pos.size()
+	return _n
 
 
 func positions() -> PackedVector2Array:
-	return _pos
+	return _pos.slice(0, _n)
 
 
 func velocities() -> PackedVector2Array:
-	return _vel
+	return _vel.slice(0, _n)
 
 
 ## Live ball placeholder types, in step with positions(). Read-only use (tests).
 func types() -> PackedInt32Array:
-	return _type
+	return _type.slice(0, _n)
+
+
+## Per-ball slots allocated, live plus pooled: the live high-water mark, never shrunk. Tests/debug readout.
+## TODO(design): a reserved pool size (pre-sizing) and performance budgets are undecided; it only grows to need.
+func capacity() -> int:
+	return _pos.size()
 
 
 func take_landed() -> PackedInt32Array:
@@ -195,7 +201,7 @@ func step(dt: float) -> void:
 	if _magnet:
 		_magnetize(dt)
 	var i: int = 0
-	while i < _pos.size():
+	while i < _n:
 		var p: Vector2 = _pos[i]
 		var v: Vector2 = _vel[i]
 		v.y += g
@@ -251,19 +257,11 @@ func step(dt: float) -> void:
 			hole = -1  # broken ball: recycle it, the session carries on
 		if hole != -2:
 			_landed.append(hole)
-			var last: int = _pos.size() - 1
-			_pos[i] = _pos[last]
-			_vel[i] = _vel[last]
-			_was_split[i] = _was_split[last]
-			_type[i] = _type[last]
-			_pos.resize(last)
-			_vel.resize(last)
-			_was_split.resize(last)
-			_type.resize(last)
+			_remove(i)
 			continue
 		# Split stand-in: a live ball that just bounced, never split before, with room under the cap.
 		# At the cap the split is refused and the ball goes on untouched (it may split at a later bounce).
-		if _split and bounced and _was_split[i] == 0 and _pos.size() + born_p.size() < _max_balls:
+		if _split and bounced and _was_split[i] == 0 and _n + born_p.size() < _max_balls:
 			var kick := Vector2(_kick, 0.0)
 			born_p.append(p)
 			born_v.append(v + kick)
@@ -273,20 +271,16 @@ func step(dt: float) -> void:
 		_pos[i] = p
 		_vel[i] = v
 		i += 1
-	if not born_p.is_empty():
-		_pos.append_array(born_p)
-		_vel.append_array(born_v)
-		_type.append_array(born_t)
-		for _k: int in born_p.size():
-			_was_split.append(1)
-		splits += born_p.size()
+	for k: int in born_p.size():
+		_put(born_p[k], born_v[k], 1, born_t[k])
+	splits += born_p.size()
 
 	if _ball_collisions:
 		_collide_balls()
 
 
 func _collide_balls() -> void:
-	var n: int = _pos.size()
+	var n: int = _n
 	if n < 2:
 		return
 	_bucket_balls()
@@ -347,15 +341,7 @@ func _collide_balls() -> void:
 	reactions += reacted
 	for k: int in range(n - 1, -1, -1):  # back to front, so the swapped-in last ball is always live
 		if _dead[k] != 0:
-			var last: int = _pos.size() - 1
-			_pos[k] = _pos[last]
-			_vel[k] = _vel[last]
-			_was_split[k] = _was_split[last]
-			_type[k] = _type[last]
-			_pos.resize(last)
-			_vel.resize(last)
-			_was_split.resize(last)
-			_type.resize(last)
+			_remove(k)
 
 
 ## Overflow-swarm collide stand-in (swarm.collide, off in data): one circle that is not in the static grid,
@@ -366,7 +352,7 @@ func _collide_balls() -> void:
 ## TODO(design): real collide shape, radius, bounce, what else it hits, cluster knockback.
 func bounce_off(center: Vector2, radius: float) -> void:
 	var rr: float = _r + radius
-	for i: int in _pos.size():
+	for i: int in _n:
 		var d: Vector2 = _pos[i] - center
 		var d2: float = d.length_squared()
 		if d2 >= rr * rr or d2 == 0.0:
@@ -388,7 +374,7 @@ func bounce_off(center: Vector2, radius: float) -> void:
 ## ponytail: scans (2k+1)^2 ball cells, k = ceil(range / cell); fine for small counts, revisit before
 ## it runs at the cap (shorter range, coarser grid, or the native port).
 func _magnetize(dt: float) -> void:
-	var n: int = _pos.size()
+	var n: int = _n
 	if n < 2:
 		return
 	_bucket_balls()
@@ -416,7 +402,7 @@ func _magnetize(dt: float) -> void:
 
 ## Ball grid: per-cell linked lists of live balls at their current positions.
 func _bucket_balls() -> void:
-	var n: int = _pos.size()
+	var n: int = _n
 	_head.fill(-1)
 	_next.resize(n)
 	var inv: float = 1.0 / _cell
@@ -427,6 +413,32 @@ func _bucket_balls() -> void:
 		var c: int = clampi(int(q.y * inv), 0, gh1) * _gw + clampi(int(q.x * inv), 0, gw1)
 		_next[i] = _head[c]
 		_head[c] = i
+
+
+## Makes slot _n a live ball, every per-ball field written so nothing carries over from the slot's last
+## occupant. Reuses a pooled slot; appends only past the high-water mark.
+func _put(pos: Vector2, vel: Vector2, was_split: int, type: int) -> void:
+	if _n == _pos.size():
+		_pos.append(pos)
+		_vel.append(vel)
+		_was_split.append(was_split)
+		_type.append(type)
+	else:
+		_pos[_n] = pos
+		_vel[_n] = vel
+		_was_split[_n] = was_split
+		_type[_n] = type
+	_n += 1
+
+
+## Removes live ball i: the last live ball moves into its slot, and that last slot goes back to the pool
+## (left allocated, not shrunk).
+func _remove(i: int) -> void:
+	_n -= 1
+	_pos[i] = _pos[_n]
+	_vel[i] = _vel[_n]
+	_was_split[i] = _was_split[_n]
+	_type[i] = _type[_n]
 
 
 func _cx(x: float) -> int:
