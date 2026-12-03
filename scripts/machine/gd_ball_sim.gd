@@ -4,7 +4,8 @@ extends BallSim
 ## - semi-implicit Euler at a fixed dt, linear damping, hard speed cap
 ## - box walls are half-planes (infinitely thick: nothing thin to tunnel through)
 ## - static circles (pegs, divider pieces) bucketed once into a uniform grid
-## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out);
+## - ball-vs-ball through a grid rebuilt every step (equal masses, so mass cancels out), 3x3 cells around each
+##   ball; with cfg.distant_collisions.enabled (stand-in, off in data) only its own cell, cross-cell pairs skipped;
 ##   with cfg.fusion.enabled (stand-in, off in data) touching balls fuse into one instead of bouncing
 ## - with cfg.split.enabled (stand-in, off in data) a ball's first static-circle bounce splits it in two
 ## - with cfg.magnetism.enabled (stand-in, off in data) live balls within range pull on each other
@@ -56,6 +57,7 @@ var _magnet_strength: float
 var _react: bool
 var _default_type: int
 var _type := PackedInt32Array()  # per ball, kept in step with _pos: placeholder type
+var _own_cell: bool  # distant-collision stand-in: ball-vs-ball walks only each ball's own grid cell
 
 var _min_x: float  # box walls, already pulled in by the ball radius
 var _max_x: float
@@ -112,6 +114,9 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	# together with fusion, split or magnetism are undecided. Placeholder rule: different types consume each other.
 	_react = cfg.type_reactions.enabled
 	_default_type = cfg.type_reactions.default_type
+	# TODO(design): simplified distant-collision stand-in (off in data; off when the block is missing). The real
+	# distance rule, coarseness, whether pegs or magnetism are included, budgets, and combos are undecided.
+	_own_cell = (cfg.get("distant_collisions", {}) as Dictionary).get("enabled", false)
 	_rng.seed = int(cfg.seed)
 
 	_min_x = float(box.left) + _r
@@ -290,6 +295,9 @@ func _collide_balls() -> void:
 	var d_min: float = 2.0 * _r
 	var d_min2: float = d_min * d_min
 	var half_e: float = (1.0 + _ball_bounce) * 0.5
+	# Distant-collision stand-in: reach 0 = own cell only, so a pair overlapping across a cell edge is skipped.
+	# ponytail: approximation, balls may sit inside each other near cell edges; real rule TODO(design).
+	var reach: int = 0 if _own_cell else 1
 	var fused: int = 0
 	var reacted: int = 0
 	var kill: bool = _fuse or _react
@@ -302,8 +310,8 @@ func _collide_balls() -> void:
 		var p: Vector2 = _pos[i]
 		var cx: int = clampi(int(p.x * inv), 0, gw1)
 		var cy: int = clampi(int(p.y * inv), 0, gh1)
-		for gy: int in range(maxi(cy - 1, 0), mini(cy + 2, _gh)):
-			for gx: int in range(maxi(cx - 1, 0), mini(cx + 2, _gw)):
+		for gy: int in range(maxi(cy - reach, 0), mini(cy + reach + 1, _gh)):
+			for gx: int in range(maxi(cx - reach, 0), mini(cx + reach + 1, _gw)):
 				var j: int = _head[gy * _gw + gx]
 				while j != -1:
 					if j > i:
