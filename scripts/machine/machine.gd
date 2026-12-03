@@ -32,6 +32,9 @@ var overflow: int = 0
 ## The pay stand-in (swarm.pay, off in data) pays coins while it holds. Session-only, not saved.
 ## TODO(design): real swarm rules: pay amount/rate, move, collide, merge/split; budgets.
 var swarm: int = 0
+## Where the swarm cluster draws: starts at the data home (swarm.x, swarm.y); only the move stand-in
+## (swarm.move, off in data) shifts it. Session-only, not saved. Drain still re-enters at the data home.
+var swarm_at: Vector2
 ## Placeholder backpack ball ability tag (Backpack.ball_ability), set by Main; "" = none (standalone).
 ## Its only hook is the ball tint: no physics change. TODO(design): real abilities and their sim effects.
 var ball_ability: String = ""
@@ -56,6 +59,7 @@ func _ready() -> void:
 		_rewards.resize(holes)
 	hole_hits.resize(holes)
 	_rng.seed = int(cfg.seed)
+	swarm_at = Vector2(cfg.swarm.x, cfg.swarm.y)
 	_dt = 1.0 / Engine.physics_ticks_per_second
 	_build_circles()
 	sim.setup(cfg, circle_pos, circle_rad)
@@ -106,6 +110,15 @@ func tick() -> void:
 	# TODO(design): real amount, rate, scaling with how many are held, upgrades; pay together with drain.
 	if swarm > 0 and bool(cfg.swarm.pay):
 		session.coins += int(cfg.swarm.pay_coins)
+	# Overflow-swarm move stand-in (swarm.move, off in data): while the swarm holds balls, the drawn cluster
+	# drifts by (vx, vy) px/s, clamped so swarm_rect() stays inside the machine box. Draw position only: swarm,
+	# overflow, coins and the sim are untouched. An empty swarm stops where it is (no reset home).
+	# TODO(design): real speed, path, bounds (wrap/bounce/clamp/steer), empty-swarm reset; move with drain/pay.
+	if swarm > 0 and bool(cfg.swarm.move):
+		var sr: Rect2 = swarm_rect()
+		var lo: Vector2 = swarm_at + Vector2(cfg.box.left, cfg.box.top) - sr.position
+		var hi: Vector2 = swarm_at + Vector2(cfg.box.right, cfg.holes.floor) - sr.end
+		swarm_at = (swarm_at + Vector2(cfg.swarm.vx, cfg.swarm.vy) * _dt).clamp(lo, hi)
 
 
 func _draw() -> void:
@@ -146,10 +159,9 @@ func _draw() -> void:
 	# Overflow swarm stand-in: up to 7 hex-packed dim balls, and how many it holds under them.
 	# TODO(design): placement and look.
 	if swarm > 0:
-		var at := Vector2(cfg.swarm.x, cfg.swarm.y)
 		for k: int in mini(swarm, 7):
 			var off: Vector2 = Vector2.ZERO if k == 0 else Vector2.from_angle(k * TAU / 6.0) * 2.0 * r
-			draw_circle(at + off, r, color.darkened(0.4))
+			draw_circle(swarm_at + off, r, color.darkened(0.4))
 		var sr: Rect2 = swarm_rect()
 		draw_string(ThemeDB.fallback_font, Vector2(sr.position.x, sr.end.y - 2.0), "+%d" % swarm,
 				HORIZONTAL_ALIGNMENT_CENTER, sr.size.x, 8, TEXT_COLOR)
@@ -160,7 +172,7 @@ func _draw() -> void:
 func swarm_rect() -> Rect2:
 	var e: float = 3.0 * float(cfg.sim.ball_radius)
 	var w: float = maxf(2.0 * e, 40.0)
-	return Rect2(float(cfg.swarm.x) - w / 2.0, float(cfg.swarm.y) - e, w, 2.0 * e + 10.0)
+	return Rect2(swarm_at.x - w / 2.0, swarm_at.y - e, w, 2.0 * e + 10.0)
 
 
 ## Ball tint: BALL_COLOR, or ABILITY_COLOR while a backpack ball ability is on.
