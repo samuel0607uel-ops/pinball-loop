@@ -104,7 +104,8 @@ func _initialize() -> void:
 			% [m.sim.count(), sim.capacity(), m.sim.positions(), m.sim.velocities(), sim.types(), sim._was_split.slice(0, 2)])
 	m.free()
 
-	# Cap: the live count and capacity never pass max_balls; a drop at the cap is refused into overflow/swarm as before,
+	# Cap: the live count and capacity never pass the live cap (min of budget.live_balls and the in-memory
+	# sim.max_balls); a drop at the cap is refused into overflow/swarm as before,
 	# also after landings (and the funnel's always-on release of the pile) freed pooled slots.
 	m = await _machine(TEST_CAP)
 	sim = m.sim as GDBallSim
@@ -207,9 +208,12 @@ func _initialize() -> void:
 
 	# Sim-time with the pool churning: hold N live balls for 3 s (refilling landed ones), time the last 2 s. Capacity
 	# stays at N while far more balls than N pass through it. Not design numbers: TODO(design) performance budgets.
+	# Each line lifts the live-ball budget in memory to sim.max_balls (then re-setup) so N live balls fit.
 	for n: int in [200, 500, 1000]:
 		m = await _machine()
 		sim = m.sim as GDBallSim
+		m.cfg.budget.live_balls = m.cfg.sim.max_balls
+		sim.setup(m.cfg, m.circle_pos, m.circle_rad)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7
 		var box: Dictionary = m.cfg.box

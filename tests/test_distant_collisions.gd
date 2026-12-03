@@ -146,11 +146,14 @@ func _initialize() -> void:
 		_check(hits_for_key == [&"drop"], "%s maps to %s, expected only drop" % [OS.get_keycode_string(key), hits_for_key])
 
 	# Sim-time off vs on: hold N live balls for 3 s (refilling landed ones), time the last 2 s, same seed both ways.
-	# Not design numbers: TODO(design) performance budgets and a kick-in count.
+	# Not design numbers: TODO(design) performance budgets and a kick-in count. Each run lifts the live-ball budget in
+	# memory to sim.max_balls (then re-setup) so N live balls fit.
 	for n: int in [200, 500, 1000]:
 		var line: String = "  %4d balls:" % n
 		for on: bool in [false, true]:
 			m = await _machine(on)
+			m.cfg.budget.live_balls = m.cfg.sim.max_balls
+			m.sim.setup(m.cfg, m.circle_pos, m.circle_rad)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 7
 			var box: Dictionary = m.cfg.box

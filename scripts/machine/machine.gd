@@ -27,7 +27,7 @@ var recycled: int = 0
 ## Drops refused because the sim was at its ball cap (lifetime count).
 var overflow: int = 0
 ## Overflow funnel pile: balls refused at the cap, waiting in the funnel at the top of the machine (data/machine.json
-## "swarm" home, "funnel"). Lives outside the sim, so it never counts against sim.max_balls. Every refused drop joins
+## "swarm" home, "funnel"). Lives outside the sim, so it never counts against the live cap ("budget"). Every refused drop joins
 ## it; whenever the sim has a free slot, one waiting ball per tick drops from the funnel mouth (always on). The pay
 ## stand-in (swarm.pay, off in data) pays coins while it holds. Session-only, not saved.
 ## TODO(design): real pile rules: pay amount/rate, merge/split; budgets.

@@ -12,7 +12,9 @@ extends BallSim
 ## - every ball carries a placeholder type; with cfg.type_reactions.enabled (stand-in, off in data)
 ##   two touching balls of different types consume each other instead of bouncing
 ## - pooled storage: live balls are slots 0.._n-1 of the per-ball arrays; a removed ball's slot stays allocated
-##   and the next spawn reuses it, so the arrays only grow to the live high-water mark (never past max_balls)
+##   and the next spawn reuses it, so the arrays only grow to the live high-water mark (never past the live cap)
+## - live cap (cfg.budget.live_balls, the live-ball budget): spawn() and the split check stop at
+##   min(budget.live_balls, sim.max_balls); sim.max_balls alone when the budget block is missing
 ## No tunneling by construction as long as max_speed * dt < ball_radius + smallest circle
 ## radius; tests/test_machine.gd asserts that against data/machine.json.
 
@@ -34,7 +36,7 @@ var _rng := RandomNumberGenerator.new()
 var _gravity: float
 var _damp: float
 var _max_speed: float
-var _max_balls: int
+var _live_cap: int  # min(budget.live_balls, sim.max_balls): fully simulated balls only
 var _r: float
 var _ball_bounce: float
 var _ball_collisions: bool
@@ -87,7 +89,10 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 	_gravity = s.gravity
 	_damp = s.linear_damp
 	_max_speed = s.max_speed
-	_max_balls = s.max_balls
+	# Live-ball budget: caps fully simulated balls at min(budget.live_balls, sim.max_balls), or sim.max_balls when the
+	# block (or live_balls) is missing. sim.max_balls stays the ceiling on stored balls. Not frame-time driven.
+	# TODO(design): budget.live_balls 250 is a placeholder (see data/machine.json _notes).
+	_live_cap = mini(int(s.max_balls), int((cfg.get("budget", {}) as Dictionary).get("live_balls", s.max_balls)))
 	_r = s.ball_radius
 	_ball_bounce = s.ball_bounce
 	_ball_collisions = s.ball_collisions
@@ -156,7 +161,7 @@ func setup(cfg: Dictionary, circle_pos: PackedVector2Array, circle_rad: PackedFl
 
 ## type: placeholder ball type; below 0 = cfg.type_reactions.default_type (every lever drop).
 func spawn(pos: Vector2, vel: Vector2, type: int = -1) -> bool:
-	if _n >= _max_balls:
+	if _n >= _live_cap:
 		return false
 	_put(pos, vel, 0, _default_type if type < 0 else type)
 	return true
@@ -263,9 +268,9 @@ func step(dt: float) -> void:
 			_landed.append(hole)
 			_remove(i)
 			continue
-		# Split stand-in: a live ball that just bounced, never split before, with room under the cap.
-		# At the cap the split is refused and the ball goes on untouched (it may split at a later bounce).
-		if _split and bounced and _was_split[i] == 0 and _n + born_p.size() < _max_balls:
+		# Split stand-in: a live ball that just bounced, never split before, with room under the live cap.
+		# At the live cap the split is refused and the ball goes on untouched (it may split at a later bounce).
+		if _split and bounced and _was_split[i] == 0 and _n + born_p.size() < _live_cap:
 			var kick := Vector2(_kick, 0.0)
 			born_p.append(p)
 			born_v.append(v + kick)

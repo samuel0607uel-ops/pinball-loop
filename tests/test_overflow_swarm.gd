@@ -24,9 +24,10 @@ func _initialize() -> void:
 	_check(data.has("swarm") and not data.sim.has("swarm"), "swarm tunables belong outside sim")
 	await process_frame  # the root joins the tree here, so added nodes get _ready
 
-	# Data cap: empty below it; a drop at the cap is refused, counted, and joins the swarm.
+	# Data cap (the live cap, min(budget.live_balls, sim.max_balls)): empty below it; a drop at the cap is refused,
+	# counted, and joins the swarm.
 	var m: DropMachine = await _machine()
-	var cap: int = int(m.cfg.sim.max_balls)
+	var cap: int = mini(int(m.cfg.budget.live_balls), int(m.cfg.sim.max_balls))
 	_check(m.swarm == 0 and m.overflow == 0, "fresh machine: swarm %d, overflow %d" % [m.swarm, m.overflow])
 	while m.sim.count() < cap:
 		m.sim.spawn(Vector2(160, 30), Vector2.ZERO)

@@ -53,9 +53,10 @@ func _initialize() -> void:
 	_check(not src.contains("\"+%d\"") and not src.contains("mini(swarm, 7)"), "the 7-ball +N cluster draw is still in machine.gd")
 	await process_frame  # the root joins the tree here, so added nodes get _ready
 
-	# Data cap: a drop at it is refused into overflow and the pile; the live sim doesn't grow; nothing left the funnel.
+	# Data cap (the live cap, min(budget.live_balls, sim.max_balls)): a drop at it is refused into overflow and the
+	# pile; the live sim doesn't grow; nothing left the funnel.
 	var m: DropMachine = await _machine()
-	var cap: int = int(m.cfg.sim.max_balls)
+	var cap: int = mini(int(m.cfg.budget.live_balls), int(m.cfg.sim.max_balls))
 	while m.sim.count() < cap:
 		m.sim.spawn(Vector2(160, 30), Vector2.ZERO)
 	_check(not m.drop(0.0) and m.overflow == 1 and m.swarm == 1 and m.sim.count() == cap and m.funnel_streak == 0,

@@ -21,7 +21,7 @@ const SIM := {gravity = 700.0, linear_damp = 0.2, max_speed = 500.0, max_balls =
 const FUNNEL := {combo_step = 100.0, combo_amount = 0.1, combo_cap = 2.0, fade_seconds = 3.0}
 const SWARM := {x = 120.0, y = 22.0, drain = false, pay = false, pay_coins = 1.0, move = false, vx = -20.0, vy = 0.0,
 		collide = false, collide_radius = 12.0, particles = false, particle_cap = 16.0}
-const TOP_KEYS := ["_notes", "seed", "sim", "swarm", "funnel", "fusion", "split", "magnetism", "type_reactions", "particles",
+const TOP_KEYS := ["_notes", "seed", "sim", "budget", "swarm", "funnel", "fusion", "split", "magnetism", "type_reactions", "particles",
 		"distant_collisions", "box", "pegs", "holes", "injector"]
 ## The other stand-in tests' off snapshot of the seeded 50-ball burst.
 const BURST_HOLES := [6, 2, 4, 4, 7, 8, 6, 2, 6, 5]

@@ -14,6 +14,7 @@ func _initialize() -> void:
 	SaveGame.wipe_for_tests()  # Main auto-loads the save; start fresh, off the player's save file
 	var m: DropMachine = await _machine()
 	var s: Dictionary = m.cfg.sim
+	var budget: int = int(m.cfg.budget.live_balls)
 	var r: float = s.ball_radius
 
 	# Tunneling is impossible by construction if one step can't carry a ball past a circle's
@@ -120,9 +121,14 @@ func _initialize() -> void:
 	_check(not m.hole_hits.has(0), "some holes are unreachable: %s" % m.hole_hits)
 	m.free()
 
-	# Stress spike: keep N balls in play for 2 s of game time, time every tick, then drain.
-	for n: int in [200, 500, 1000]:
+	# Stress spike: keep N balls in play for 2 s of game time, time every tick, then drain. The 200 / 500 / 1000 lines
+	# lift the live-ball budget in memory to sim.max_balls (then re-setup); the last line runs at the data budget.
+	for n: int in [200, 500, 1000, budget]:
 		m = await _machine()
+		if n != budget:
+			m.cfg.budget.live_balls = s.max_balls
+			m.sim.setup(m.cfg, m.circle_pos, m.circle_rad)
+		var cap: int = mini(int(m.cfg.budget.live_balls), int(s.max_balls))
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 7
 		var box: Dictionary = m.cfg.box
@@ -146,8 +152,8 @@ func _initialize() -> void:
 					for p: Vector2 in m.sim.positions():
 						worst_overlap = maxf(worst_overlap, _overlap(m, p))
 		var avg_us: float = total_us / float(measured)
-		if n == int(s.max_balls):
-			while m.sim.count() < n:  # refill what landed this tick, then one more drop must bounce off the cap
+		if n == cap:
+			while m.sim.count() < n:  # refill what landed this tick, then one more drop must bounce off the live cap
 				m.sim.spawn(Vector2(rng.randf_range(float(box.left) + r, float(box.right) - r), 30.0), Vector2.ZERO)
 			_check(not m.drop(0.0) and m.overflow == 1, "drop at the %d-ball cap should be refused and counted as overflow" % n)
 		await_ticks(m, HZ * 30, true)
